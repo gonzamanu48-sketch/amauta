@@ -1,0 +1,42 @@
+# Perfil BASE provisional para monografía en la UNA Puno, armado por Claude a partir de dos trabajos de ejemplo
+# (sin nota verificada) y del formato por defecto de APA 7 para trabajos de estudiante.
+# NO es la norma de ningún docente. El agente Requisitos debe confirmar cada valor y guardar el resultado
+# en normas/perfiles/<curso-docente>.yaml.
+universidad: Universidad Nacional del Altiplano de Puno
+facultad: Facultad de Ingeniería de Minas
+tipo_trabajo: monografia
+idioma: es
+permite_ia: desconocido
+min_fuentes: 6   # provisional: los dos ejemplos tenían 6; lo decide el docente
+extension_total:
+  min: 12
+  max: 25
+  unidad: paginas   # provisional
+secciones:
+  - nombre: introduccion
+    titulo: Introducción
+    tipo: fija
+    ficha_requerida: introduccion
+    extension: {min: 1, max: 2, unidad: paginas}
+  - nombre: desarrollo
+    titulo: Desarrollo
+    tipo: desarrollo
+    ficha_requerida: capitulo_desarrollo
+    extension: {min: 8, max: 18, unidad: paginas}   # provisional; capítulos según el esquema aprobado
+  - nombre: conclusiones
+    titulo: Conclusiones
+    tipo: fija
+    ficha_requerida: conclusiones
+    extension: {min: 1, max: 2, unidad: paginas}
+  - nombre: referencias
+    titulo: Referencias
+    tipo: fija
+    ficha_requerida: referencias
+    extension: {min: 1, max: 3, unidad: paginas}
+formato:
+  fuente: Times New Roman   # APA 7 la admite; confirmar con el docente
+  tamaño: 12
+  interlineado: 2.0         # APA 7 por defecto; confirmar
+  margenes: {superior: 2.54, inferior: 2.54, izquierdo: 2.54, derecho: 2.54}
+  sangrias: 1.27            # sangría de primera línea, APA 7
+  logos: {}                 # los define la carátula institucional (Fase 6)

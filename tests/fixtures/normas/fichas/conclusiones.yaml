@@ -1,0 +1,28 @@
+proposito: "Sintetizar los hallazgos principales y cerrar el trabajo de investigacion"
+debe_llevar:
+  - "Respuesta clara a los objetivos e hipotesis"
+  - "Sintesis de hallazgos principales (sin repetir resultados)"
+  - "Conclusiones derivadas directamente de los resultados"
+  - "Implicaciones finales"
+no_debe_llevar:
+  - "Nuevos datos o resultados"
+  - "Discusion extensa"
+  - "Referencias nuevas"
+extension:
+  min: 2
+  max: 4
+  unidad: "paginas"
+errores_comunes:
+  - "Conclusiones no respaldadas por resultados"
+  - "Introduccion de temas nuevos"
+  - "Repeticion literal de la discusion"
+criterios:
+  - descripcion: "Cada objetivo e hipotesis recibe respuesta explicita"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 7.1"
+  - descripcion: "Las conclusiones son coherentes con la discusion"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 7.2"
+  - descripcion: "Las implicaciones son realistas y derivadas del estudio"
+    fuente: "PERFIL"
+    referencia: "Reglamento UNA Puno, articulo 30"

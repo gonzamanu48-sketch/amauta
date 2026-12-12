@@ -1,0 +1,28 @@
+proposito: "Presentar el tema, contexto, objetivos e hipotesis"
+debe_llevar:
+  - "Contexto del problema"
+  - "Planteamiento del problema"
+  - "Objetivo general y específicos"
+  - "Hipotesis o preguntas de investigacion"
+  - "Justificacion y relevancia"
+no_debe_llevar:
+  - "Resultados o conclusiones"
+  - "Desarrollo teorico extenso"
+extension:
+  min: 2
+  max: 5
+  unidad: "paginas"
+errores_comunes:
+  - "Objetivos no medibles"
+  - "Hipotesis no contrastables"
+  - "Contexto demasiado amplio"
+criterios:
+  - descripcion: "El objetivo general responde al problema planteado"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 2.3"
+  - descripcion: "Los objetivos específicos son medibles y alcanzables"
+    fuente: "PERFIL"
+    referencia: "Reglamento UNA Puno, articulo 15"
+  - descripcion: "Las hipotesis son contrastables y derivadas del marco teorico"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 2.4"

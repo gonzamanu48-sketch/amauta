@@ -1,0 +1,36 @@
+# Ficha: referencias. La lista final la genera el Maquetador desde los metadatos verificados (CSL); el Crítico solo comprueba coherencia.
+# La extensión depende del número de fuentes; el rango es solo una guía.
+proposito: >-
+  Listar todas las fuentes citadas en el trabajo, y solo ellas, con datos comprobados.
+debe_llevar:
+  - Todas las fuentes citadas en el texto y en las notas de tablas y figuras
+  - Orden alfabético por el apellido del primer autor
+  - Sangría francesa y DOI en forma de enlace (https://doi.org/...)
+  - Título de la obra independiente en cursiva
+no_debe_llevar:
+  - Fuentes que no se citan en el texto
+  - Entradas duplicadas del mismo trabajo
+  - Fuentes con estado NO VERIFICADO
+  - Marcas de conversión como "&amp;" en los nombres
+extension:
+  min: 1
+  max: 3
+  unidad: paginas
+errores_comunes:
+  - Mismo artículo listado dos veces como 2024a y 2024b
+  - Fuente citada solo en una tabla y ausente de la lista
+  - Fuente en la lista que el texto nunca cita
+  - Entidades HTML o símbolos sueltos copiados al convertir el documento
+criterios:
+  - descripcion: Cada cita del texto, incluidas las notas de tablas y figuras, tiene su entrada en la lista, y cada entrada se cita al menos una vez
+    fuente: APA7
+    referencia: "APA 7, cap. 8 (citas en el texto) y cap. 9 (lista de referencias)"
+  - descripcion: Ninguna fuente aparece repetida con distinta letra de año
+    fuente: APA7
+    referencia: "APA 7, cap. 9 (lista de referencias)"
+  - descripcion: Las entradas están en orden alfabético y con sangría francesa
+    fuente: APA7
+    referencia: "APA 7, cap. 9 (lista de referencias)"
+  - descripcion: Solo entran fuentes con estado verificada; las no verificadas se informan aparte
+    fuente: PERFIL
+    referencia: "AGENTS.md, regla 1 (regla del proyecto)"

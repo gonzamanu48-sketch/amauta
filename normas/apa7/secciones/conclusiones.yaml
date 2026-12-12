@@ -1,0 +1,32 @@
+# Ficha: conclusiones. Los criterios dependen del perfil y son provisionales hasta confirmarlos con el docente.
+proposito: >-
+  Sintetizar lo que mostró el desarrollo y responder al objetivo del trabajo.
+debe_llevar:
+  - Una conclusión por cada objetivo, en el mismo orden en que se declararon
+  - Síntesis en palabras propias, apoyada en lo ya desarrollado
+  - Alcance o relevancia de lo concluido para el tema o el curso
+  - Limitaciones y sugerencias solo si el perfil las pide
+no_debe_llevar:
+  - Información o datos que no aparecen en el desarrollo
+  - Citas nuevas o citas textuales
+  - Opiniones sin sustento en los capítulos
+  - Repetición literal de la introducción
+extension:
+  min: 1
+  max: 2
+  unidad: paginas
+errores_comunes:
+  - Concluir algo que el trabajo no desarrolló
+  - Repetir la introducción o resumir capítulo por capítulo sin concluir
+  - Mezclar recomendaciones cuando nadie las pidió
+  - Cifras o fuentes nuevas que no estaban antes
+criterios:
+  - descripcion: Hay una conclusión por cada objetivo declarado en la introducción
+    fuente: PERFIL
+    referencia: "perfil una-puno-base, sección Conclusiones (provisional; depende del docente)"
+  - descripcion: Cada conclusión se apoya en un apartado del desarrollo y no introduce datos nuevos
+    fuente: PERFIL
+    referencia: "perfil una-puno-base, sección Conclusiones (provisional)"
+  - descripcion: No contiene citas nuevas ni citas textuales
+    fuente: PERFIL
+    referencia: "perfil una-puno-base, sección Conclusiones (provisional)"

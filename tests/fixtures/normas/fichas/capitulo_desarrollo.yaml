@@ -1,0 +1,27 @@
+proposito: "Desarrollar el contenido tematico del capitulo con profundidad y rigor"
+debe_llevar:
+  - "Desarrollo tematico coherente y estructurado"
+  - "Integracion de fuentes bibliograficas"
+  - "Analisis critico y sintesis"
+  - "Transiciones logicas entre subtemas"
+no_debe_llevar:
+  - "Resultados de investigacion propia (salvo capitulos de resultados/discusion)"
+  - "Contenido fuera del alcance del titulo del capitulo"
+extension:
+  min: 10
+  max: 25
+  unidad: "paginas"
+errores_comunes:
+  - "Extension excesiva o insuficiente"
+  - "Falta de cohesion interna"
+  - "Citas insuficientes o mal formateadas"
+criterios:
+  - descripcion: "El contenido responde al titulo y proposito del capitulo"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 1.2"
+  - descripcion: "La argumentacion es coherente y basada en fuentes"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 1.3"
+  - descripcion: "Las citas siguen formato APA 7 y son pertinentes"
+    fuente: "PERFIL"
+    referencia: "Normas UNA Puno, capitulo 4"

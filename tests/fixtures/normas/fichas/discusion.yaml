@@ -1,0 +1,28 @@
+proposito: "Interpretar los resultados, relacionarlos con la literatura y extraer conclusiones"
+debe_llevar:
+  - "Interpretacion de resultados a la luz de los objetivos e hipotesis"
+  - "Comparacion con estudios previos (marco teorico)"
+  - "Limitaciones del estudio"
+  - "Implicaciones practicas y teoricas"
+  - "Recomendaciones para investigacion futura"
+no_debe_llevar:
+  - "Nuevos resultados"
+  - "Repeticion literal de resultados"
+extension:
+  min: 5
+  max: 10
+  unidad: "paginas"
+errores_comunes:
+  - "Sobreinterpretacion de resultados"
+  - "Ignorar resultados contrarios a las hipotesis"
+  - "Generalizacion indebida"
+criterios:
+  - descripcion: "La interpretacion es coherente con los resultados presentados"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 6.1"
+  - descripcion: "Se discuten limitaciones y su impacto en la validez"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 6.3"
+  - descripcion: "Las recomendaciones derivan de los hallazgos"
+    fuente: "PERFIL"
+    referencia: "Reglamento UNA Puno, articulo 28"

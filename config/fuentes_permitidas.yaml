@@ -1,0 +1,10 @@
+dominios_permitidos:
+  - repositorio.unap.edu.pe
+  - tesis.unap.edu.pe
+  - dspace.unap.edu.pe
+  - www.gob.pe
+  - www.minedu.gob.pe
+  - www.sunedu.gob.pe
+  - repositorio.upeu.edu.pe
+  - "*.edu.pe"
+  - "*.gob.pe"

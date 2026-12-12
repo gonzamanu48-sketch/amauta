@@ -1,0 +1,39 @@
+# Ficha: introduccion. Redactada por Claude (Fase 3b).
+# Las referencias "APA 7, cap. N" son a nivel de capítulo; falta confirmar el apartado exacto contra el manual.
+# Lo marcado "provisional" depende del docente y se confirma con el agente Requisitos.
+proposito: >-
+  Presentar el tema, delimitar lo que se va a tratar, justificar por qué importa,
+  declarar el objetivo del trabajo y anunciar cómo está organizado.
+debe_llevar:
+  - Contexto del tema, con datos o definiciones respaldados por fuentes verificadas
+  - Delimitación de lo que el trabajo aborda y de lo que queda fuera
+  - Justificación o relevancia del tema para la carrera o el curso
+  - Objetivo general con verbo en infinitivo y, si el docente lo pide, objetivos específicos
+  - Descripción breve de la estructura, capítulo por capítulo, tal como quedó en el esquema aprobado
+no_debe_llevar:
+  - Resultados, cifras o conclusiones detalladas
+  - Definiciones largas o desarrollo teórico (van en los capítulos)
+  - Datos o afirmaciones sin cita
+  - Citas textuales extensas
+extension:
+  min: 1
+  max: 2
+  unidad: paginas
+errores_comunes:
+  - Usarla como resumen del trabajo en lugar de introducirlo
+  - Objetivo ausente o con verbos no verificables ("conocer", "saber")
+  - Estructura anunciada que no coincide con los capítulos reales (títulos o numeración distintos)
+  - Contexto genérico que serviría para cualquier tema
+criterios:
+  - descripcion: Declara el objetivo general con un verbo en infinitivo observable (analizar, describir, comparar, explicar)
+    fuente: PERFIL
+    referencia: "perfil una-puno-base, sección Introducción (provisional; depende del docente)"
+  - descripcion: La estructura anunciada coincide en títulos y orden con los capítulos del esquema aprobado
+    fuente: PERFIL
+    referencia: "perfil una-puno-base, sección Introducción (provisional)"
+  - descripcion: Todo dato o afirmación del contexto lleva cita en el texto con autor y año
+    fuente: APA7
+    referencia: "APA 7, cap. 8 (citas en el texto)"
+  - descripcion: El contexto es específico del tema y no genérico
+    fuente: PERFIL
+    referencia: "perfil una-puno-base, sección Introducción (provisional)"

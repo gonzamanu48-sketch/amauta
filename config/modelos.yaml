@@ -1,0 +1,51 @@
+proveedores:
+  - nombre: "nvidia"
+    base_url: "https://integrate.api.nvidia.com/v1"
+    api_key_env: "NVIDIA_API_KEY"
+    modelos:
+      - nombre: "meta/llama-3.1-70b-instruct"
+        tarea: ["requisitos", "normativo", "esquema", "investigacion", "verificacion", "redaccion", "critica"]
+        max_tokens: 4096
+        temperature: 0.1
+      - nombre: "meta/llama-3.1-8b-instruct"
+        tarea: ["requisitos", "normativo", "esquema", "investigacion", "verificacion", "redaccion", "critica"]
+        max_tokens: 4096
+        temperature: 0.1
+
+  - nombre: "groq"
+    base_url: "https://api.groq.com/openai/v1"
+    api_key_env: "GROQ_API_KEY"
+    modelos:
+      - nombre: "llama-3.1-70b-versatile"
+        tarea: ["requisitos", "normativo", "esquema", "investigacion", "verificacion", "redaccion", "critica"]
+        max_tokens: 4096
+        temperature: 0.1
+      - nombre: "llama-3.1-8b-instant"
+        tarea: ["requisitos", "normativo", "esquema", "investigacion", "verificacion", "redaccion", "critica"]
+        max_tokens: 4096
+        temperature: 0.1
+
+  - nombre: "gemini"
+    base_url: "https://generativelanguage.googleapis.com/v1beta"
+    api_key_env: "GEMINI_API_KEY"
+    modelos:
+      - nombre: "gemini-1.5-flash-latest"
+        tarea: ["requisitos", "normativo", "esquema", "investigacion", "verificacion", "redaccion", "critica"]
+        max_tokens: 4096
+        temperature: 0.1
+
+tareas:
+  - nombre: "requisitos"
+    descripcion: "Entrevista inicial y validación de requisitos del usuario"
+  - nombre: "normativo"
+    descripcion: "Carga fichas APA 7 y perfil institucional; define secciones y extensión"
+  - nombre: "esquema"
+    descripcion: "Pre-escritura STORM: genera esquema con objetivo general y específicos"
+  - nombre: "investigacion"
+    descripcion: "Búsqueda y recopilación de fuentes académicas con metadatos reales"
+  - nombre: "verificacion"
+    descripcion: "Comprueba DOI/URL contra Crossref/OpenAlex/Semantic Scholar"
+  - nombre: "redaccion"
+    descripcion: "Plan + redacción por sección con citas [@clave] solo de fuentes verificadas"
+  - nombre: "critica"
+    descripcion: "Evalúa criterio por criterio con ficha APA 7 + similitud contra fuentes"

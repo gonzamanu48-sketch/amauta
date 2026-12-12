@@ -1,0 +1,217 @@
+from pathlib import Path
+from typing import Literal
+from langgraph.graph import StateGraph, END
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.types import interrupt, Command
+
+from .state import EstadoMonografia
+
+
+# === REGLA DE ANONIMIZACIÓN ===
+# Tras nodo "anonimizador", los nodos con LLM (storm_preescritura, investigador,
+# verificador, redactor, critico, maquetador) SOLO leen estado.texto_anonimizado.
+# NUNCA leen: tema, requisitos, archivos_adjuntos, ni datos personales.
+# Código antes de cada interrupt() debe ser IDEMPOTENTE (re-entrable sin efectos secundarios).
+
+NODOS = [
+    "requisitos",
+    "aprobar_requisitos",
+    "anonimizador",
+    "normativo",
+    "storm_preescritura",
+    "aprobar_esquema",
+    "investigador",
+    "verificador",
+    "aprobar_fuentes",
+    "redactor",
+    "critico",
+    "desanonimizar",
+    "maquetador",
+    "entrega",
+]
+
+
+def _nodo_vacio(estado: EstadoMonografia) -> EstadoMonografia:
+    return estado
+
+
+def _nodo_requisitos(estado: EstadoMonografia) -> EstadoMonografia:
+    return estado
+
+
+def _nodo_aprobar_requisitos(estado: EstadoMonografia) -> Command[Literal["anonimizador", "requisitos"]]:
+    resultado = interrupt({
+        "pregunta": "¿Aprueba los requisitos?",
+        "estado_actual": {
+            "tema": estado.tema,
+            "requisitos": estado.requisitos,
+        }
+    })
+    accion = resultado.get("accion", "rechazar")
+    feedback = resultado.get("feedback", "")
+    if accion == "aprobar":
+        estado.requisitos_aprobados = True
+        estado.feedback_requisitos = feedback
+        return Command(goto="anonimizador", update=estado)
+    else:
+        estado.requisitos_aprobados = False
+        estado.feedback_requisitos = feedback
+        return Command(goto="requisitos", update=estado)
+
+
+def _nodo_anonimizador(estado: EstadoMonografia) -> EstadoMonografia:
+    estado.texto_anonimizado = f"[ANONIMIZADO] {estado.requisitos}"
+    estado.mapeo_presidio_path = f"proyectos/{estado.proyecto_id}/mapeo.json"
+    return estado
+
+
+def _nodo_normativo(estado: EstadoMonografia) -> EstadoMonografia:
+    estado.fichas_ap7 = {"introduccion": {}, "marco_teorico": {}, "metodologia": {}, "resultados": {}, "conclusiones": {}}
+    estado.perfil_institucional = {"universidad": estado.universidad, "perfil": estado.perfil}
+    return estado
+
+
+def _nodo_storm_preescritura(estado: EstadoMonografia) -> EstadoMonografia:
+    estado.esquema = {
+        "secciones": ["introduccion", "marco_teorico", "metodologia", "resultados", "conclusiones"],
+        "objetivo_general": "Objetivo general de ejemplo",
+        "objetivos_especificos": ["Obj 1", "Obj 2", "Obj 3"],
+    }
+    return estado
+
+
+def _nodo_aprobar_esquema(estado: EstadoMonografia) -> Command[Literal["investigador", "storm_preescritura"]]:
+    resultado = interrupt({
+        "pregunta": "¿Aprueba el esquema?",
+        "estado_actual": {"esquema": estado.esquema}
+    })
+    accion = resultado.get("accion", "rechazar")
+    feedback = resultado.get("feedback", "")
+    if accion == "aprobar":
+        estado.esquema_aprobado = True
+        estado.feedback_esquema = feedback
+        return Command(goto="investigador", update=estado)
+    else:
+        estado.esquema_aprobado = False
+        estado.feedback_esquema = feedback
+        return Command(goto="storm_preescritura", update=estado)
+
+
+def _nodo_investigador(estado: EstadoMonografia) -> EstadoMonografia:
+    estado.fuentes = {
+        "fuente1": {"clave": "fuente1", "estado": "verificada", "doi": "10.1000/test1", "url": "https://example.com/1", "nivel_lectura": "alto"},
+        "fuente2": {"clave": "fuente2", "estado": "no_verificado", "url": "https://example.com/2", "nivel_lectura": "medio"},
+    }
+    return estado
+
+
+def _nodo_verificador(estado: EstadoMonografia) -> EstadoMonografia:
+    return estado
+
+
+def _nodo_aprobar_fuentes(estado: EstadoMonografia) -> Command[Literal["redactor", "investigador"]]:
+    resultado = interrupt({
+        "pregunta": "¿Aprueba las fuentes?",
+        "estado_actual": {"fuentes": {k: v for k, v in estado.fuentes.items()}}
+    })
+    accion = resultado.get("accion", "rechazar")
+    feedback = resultado.get("feedback", "")
+    if accion == "aprobar":
+        estado.fuentes_aprobadas = True
+        estado.feedback_fuentes = feedback
+        return Command(goto="redactor", update=estado)
+    else:
+        estado.fuentes_aprobadas = False
+        estado.feedback_fuentes = feedback
+        return Command(goto="investigador", update=estado)
+
+
+def _nodo_redactor(estado: EstadoMonografia) -> EstadoMonografia:
+    sec = estado.seccion_actual
+    if sec and sec not in estado.secciones:
+        estado.secciones[sec] = {"clave": sec, "contenido": f"Contenido de {sec}", "citas": ["[@fuente1]"], "aprobada": False}
+    elif sec:
+        estado.secciones[sec]["contenido"] += " (corregido)"
+    return estado
+
+
+def _nodo_critico(estado: EstadoMonografia) -> Command[Literal["redactor", "desanonimizar"]]:
+    sec = estado.seccion_actual
+    if not sec:
+        return Command(goto="desanonimizar", update=estado)
+    
+    correcciones_actuales = estado.correcciones.get(sec, 0)
+    seccion = estado.secciones.get(sec)
+    
+    if seccion and not seccion.get("aprobada", False) and correcciones_actuales < estado.max_iteraciones:
+        estado.correcciones[sec] = correcciones_actuales + 1
+        return Command(goto="redactor", update=estado)
+    else:
+        if seccion:
+            estado.secciones[sec]["aprobada"] = True
+        return Command(goto="desanonimizar", update=estado)
+
+
+def _nodo_desanonimizar(estado: EstadoMonografia) -> EstadoMonografia:
+    return estado
+
+
+def _nodo_maquetador(estado: EstadoMonografia) -> EstadoMonografia:
+    estado.docx_path = f"proyectos/{estado.proyecto_id}/monografia.docx"
+    estado.pdf_path = f"proyectos/{estado.proyecto_id}/monografia.pdf"
+    estado.bib_path = f"proyectos/{estado.proyecto_id}/referencias.bib"
+    estado.ris_path = f"proyectos/{estado.proyecto_id}/referencias.ris"
+    estado.informe_path = f"proyectos/{estado.proyecto_id}/informe.md"
+    return estado
+
+
+def _nodo_entrega(estado: EstadoMonografia) -> EstadoMonografia:
+    return estado
+
+
+def construir_grafo(proyecto_id: str):
+    """Crea y compila el grafo con checkpoint SQLite en proyectos/<id>/checkpoints.sqlite"""
+    proyecto_dir = Path(f"proyectos/{proyecto_id}")
+    proyecto_dir.mkdir(parents=True, exist_ok=True)
+    
+    import sqlite3
+    conn = sqlite3.connect(str(proyecto_dir / "checkpoints.sqlite"), check_same_thread=False)
+    checkpointer = SqliteSaver(conn)
+    graph = StateGraph(EstadoMonografia)
+    
+    graph.add_node("requisitos", _nodo_requisitos)
+    graph.add_node("aprobar_requisitos", _nodo_aprobar_requisitos)
+    graph.add_node("anonimizador", _nodo_anonimizador)
+    graph.add_node("normativo", _nodo_normativo)
+    graph.add_node("storm_preescritura", _nodo_storm_preescritura)
+    graph.add_node("aprobar_esquema", _nodo_aprobar_esquema)
+    graph.add_node("investigador", _nodo_investigador)
+    graph.add_node("verificador", _nodo_verificador)
+    graph.add_node("aprobar_fuentes", _nodo_aprobar_fuentes)
+    graph.add_node("redactor", _nodo_redactor)
+    graph.add_node("critico", _nodo_critico)
+    graph.add_node("desanonimizar", _nodo_desanonimizar)
+    graph.add_node("maquetador", _nodo_maquetador)
+    graph.add_node("entrega", _nodo_entrega)
+    
+    graph.add_edge("requisitos", "aprobar_requisitos")
+    graph.add_edge("anonimizador", "normativo")
+    graph.add_edge("normativo", "storm_preescritura")
+    graph.add_edge("storm_preescritura", "aprobar_esquema")
+    graph.add_edge("investigador", "verificador")
+    graph.add_edge("verificador", "aprobar_fuentes")
+    graph.add_edge("redactor", "critico")
+    graph.add_edge("desanonimizar", "maquetador")
+    graph.add_edge("maquetador", "entrega")
+    graph.add_edge("entrega", END)
+    
+    graph.set_entry_point("requisitos")
+    
+    compiled = graph.compile(checkpointer=checkpointer)
+    return compiled, conn
+
+
+def cerrar(conn):
+    """Cierra la conexión SQLite del checkpoint."""
+    if conn:
+        conn.close()

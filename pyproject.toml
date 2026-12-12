@@ -1,0 +1,47 @@
+[project]
+name = "amauta"
+version = "0.1.0"
+description = "Bot de monografías universitarias APA 7 con citas verificadas"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  # Orquestación y modelos
+  "langgraph",
+  "langgraph-checkpoint-sqlite",
+  "langchain-nvidia-ai-endpoints",
+  "langchain-groq",
+  "langchain-google-genai",
+  # Investigación
+  "gpt-researcher",
+  # Fuentes académicas
+  "habanero",
+  "pyalex",
+  "semanticscholar",
+  "pyzotero",
+  # Privacidad
+  "presidio-analyzer",
+  "presidio-anonymizer",
+  "spacy>=3.8,<3.9",
+  # Documento
+  "docxtpl",
+  "docxcompose",
+  "python-docx",
+  "docx2pdf",
+  # Utilidades
+  "pydantic",
+  "python-dotenv",
+  "pyyaml",
+  "httpx",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/amauta"]

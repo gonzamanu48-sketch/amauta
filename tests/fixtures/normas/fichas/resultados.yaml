@@ -1,0 +1,28 @@
+proposito: "Presentar los hallazgos de forma clara, objetiva y organizada"
+debe_llevar:
+  - "Resultados organizados por objetivo o pregunta de investigacion"
+  - "Tablas y figuras claras y autoexplicativas"
+  - "Estadisticas descriptivas e inferenciales"
+  - "Resultados de pruebas de hipotesis"
+no_debe_llevar:
+  - "Interpretacion o discusion de resultados"
+  - "Conclusiones"
+  - "Referencias a literatura (salvo para comparacion breve)"
+extension:
+  min: 5
+  max: 12
+  unidad: "paginas"
+errores_comunes:
+  - "Resultados sin analisis estadistico"
+  - "Tablas y figuras sin explicacion"
+  - "Omision de resultados no significativos"
+criterios:
+  - descripcion: "Los resultados responden directamente a los objetivos"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 5.1"
+  - descripcion: "Las tablas y figuras son claras, necesarias y autoexplicativas"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 5.3"
+  - descripcion: "Se reportan tamaños de efecto y intervalos de confianza"
+    fuente: "PERFIL"
+    referencia: "Normas UNA Puno, capitulo 5"

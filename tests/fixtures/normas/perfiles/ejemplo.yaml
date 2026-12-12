@@ -1,0 +1,66 @@
+universidad: "Universidad Nacional del Altiplano"
+facultad: "Facultad de Ingenieria de Sistemas"
+tipo_trabajo: "monografia"
+idioma: "es"
+permite_ia: "desconocido"
+secciones:
+  - nombre: "introduccion"
+    tipo: "fija"
+    extension:
+      min: 2
+      max: 5
+      unidad: "paginas"
+    ficha_requerida: "introduccion"
+  - nombre: "marco_teorico"
+    tipo: "fija"
+    extension:
+      min: 8
+      max: 15
+      unidad: "paginas"
+    ficha_requerida: "marco_teorico"
+  - nombre: "metodologia"
+    tipo: "fija"
+    extension:
+      min: 5
+      max: 10
+      unidad: "paginas"
+    ficha_requerida: "metodologia"
+  - nombre: "resultados"
+    tipo: "fija"
+    extension:
+      min: 5
+      max: 12
+      unidad: "paginas"
+    ficha_requerida: "resultados"
+  - nombre: "discusion"
+    tipo: "fija"
+    extension:
+      min: 5
+      max: 10
+      unidad: "paginas"
+    ficha_requerida: "discusion"
+  - nombre: "conclusiones"
+    tipo: "fija"
+    extension:
+      min: 2
+      max: 4
+      unidad: "paginas"
+    ficha_requerida: "conclusiones"
+extension_total:
+  min: 40
+  max: 80
+  unidad: "paginas"
+min_fuentes: 30
+formato:
+  fuente: "Times New Roman"
+  tamaño: 12
+  interlineado: 1.5
+  margenes:
+    superior: 3.0
+    inferior: 3.0
+    izquierdo: 3.5
+    derecho: 2.5
+  sangrias: 1.25
+  logos:
+    posicion: "superior-izquierda"
+    archivo: "logo_unap.png"

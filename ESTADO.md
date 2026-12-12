@@ -1,0 +1,63 @@
+# ESTADO.md — Amauta
+
+> Pega este archivo al inicio de cada chat con Claude. OpenCode lo actualiza al final de cada sesión.
+
+**Última actualización:** 2026-12-11
+**Fase actual:** 3c — Agente Requisitos (entrevista inicial) ✓
+**Alcance:** solo monografía universitaria APA 7
+
+## Resumen de relevo
+- **Líder:** Claude (arquitectura, fichas APA 7, revisión) | **Constructor:** OpenCode (implementación, tests)
+- **Bloqueos:** Ninguno técnico. Pendiente inputs de Manuel (ver abajo).
+- **Siguiente paso:** Fase 4 — Investigador (STORM + GPT Researcher con retrievers académicos).
+
+## Decisiones cerradas (no reabrir sin motivo)
+- LangGraph · GPT Researcher + STORM (como nodos) · Quarto + apaquarto + CSL APA 7 · carátula institucional con docxtpl
+- NVIDIA NIM principal; Groq y Gemini Flash-Lite respaldo
+- Citas: Crossref, OpenAlex, Semantic Scholar, Zotero; sin verificación → NO VERIFICADO
+- Datos personales solo en local; Presidio reversible
+- **8 sub-agentes (con Requisitos) · 3 pausas de aprobación (requisitos, esquema, fuentes) · detalles en AGENTS.md → Decisiones de producto**
+- "pensar como experto" con fichas por sección · formato solo desde plantilla/perfil
+
+## Plan por fases
+- [x] **0. Instalación:** `instalar.ps1` + claves en `.env` + `verificar_conexion.py` todo en OK
+- [x] **1a. Esqueleto:** `state.py`, grafo 14 nodos + 3 interrupts + checkpoint SQLite, tests
+- [x] **1b. LLM router:** `llm/router.py` con fallback NVIDIA/Groq/Gemini, log JSONL, retry/fallback
+- [x] **2a. Clientes + Verificador:** clientes Crossref/OpenAlex/S2 síncronos, verificador DOI/URL con 9 tests
+- [x] **2b. Export + Zotero:** export CSL/JSON/RIS/BibTeX (claves estables, no_verificadas excluidas, informe), Zotero READ (paginación, DOI en extra, filtra adjuntos/notas, collection_key obligatorio)
+- [x] **3a. Normativo:** `normas/ficha.py`, `normas/perfil.py`, `agentes/normativo.py` con cargador que valida perfil + fichas, error claro si faltan, devuelve modelos Pydantic
+- [x] **3b. Fichas de sección y perfil UNA Puno (provisionales):** fichas y perfil cargados desde normas/, tests/test_normas_reales.py verifican carga, orden y criterios
+- [x] **3c. Agente Requisitos:** entrevista inicial para recoger requisitos del usuario (cargar_normativo, entrevistar_requisitos, guardar_perfil/requisitos/consigna, normalizar_curso_semestre, 13 tests)
+- [ ] **4. Investigador:** STORM + GPT Researcher con retrievers académicos
+- [ ] **5. Redactor + Crítico:** plan → redacción → evaluación por criterios → similitud
+- [ ] **6. Maquetador:** apaquarto en español, carátula institucional, índice, logos del usuario, PDF
+- [ ] **7. Anonimizador:** Presidio ida y vuelta + test de fuga
+- [ ] **8. Prueba real:** 1 monografía completa revisada por Manuel y Claude
+
+## Por discutir más adelante (no implementar)
+- Imágenes buscadas o generadas por IA (se decide al llegar a la Fase 6, con otra IA)
+- Web local v2 y acceso de otros usuarios
+- Reimportar Word editado
+- Trabajo de campo
+
+## Pendientes de Manuel
+- [ ] Manuel no tiene monografías con nota; los ejemplos disponibles son 2, sin nota verificada
+- [ ] Entregar una **carátula real vacía** (plantilla .docx)
+- [ ] Proveer **consignas/rúbricas/reglamento UNA Puno**
+- [ ] Averiguar qué docentes permiten IA y si usan detector
+
+## Hecho
+- AGENTS.md, ESTADO.md, instalador y verificador creados
+- Fase 1a completa: state.py (Pydantic), grafo.py (LangGraph 14 nodos, 3 interrupts, SQLite checkpoint), tests/test_state.py, tests/test_grafo.py
+- Fase 1b completa: config/modelos.yaml, src/amauta/llm/router.py (síncrono, httpx, fallback NVIDIA→Groq→Gemini, 429/timeout retry, 400/401 sin reintento, log JSONL sin prompt/respuesta), tests/test_router.py (5 tests)
+- Fase 2a completa: config/fuentes_permitidas.yaml, src/amauta/fuentes/ (Crossref, OpenAlex, Semantic Scholar síncronos), src/amauta/agentes/verificador.py (DOI/URL con 9 tests)
+- Fase 2b completa: src/amauta/fuentes/exportar.py (asignar_claves, CSL/RIS/BibTeX, informe), src/amauta/fuentes/zotero.py (READ only, paginación, DOI en extra), tests/test_exportar.py, tests/test_zotero.py, scripts/prueba_real_fuentes.py
+- Fase 3a completa: src/amauta/normas/ficha.py (FichaSeccion, Criterio con fuente+referencia), src/amauta/normas/perfil.py (PerfilInstitucional, SeccionPerfil, FormatoPerfil, Margenes, Extension), src/amauta/agentes/normativo.py (cargar_normativo con validación completa), tests/test_ficha.py, tests/test_perfil.py, tests/test_normativo.py (12 tests)
+- Fase 3b completa: fichas y perfil UNA Puno (provisionales) en normas/, tests/test_normas_reales.py (6 tests), 104 tests totales pasan
+- Fase 3c completa: src/amauta/agentes/requisitos.py (cargar_normativo, entrevistar_requisitos, guardar_perfil/requisitos/consigna, normalizar_curso_semestre), tests/test_requisitos.py (13 tests), grafo.py nodos requisitos/aprobar_requisitos funcionales, 121 tests totales pasan
+
+## Problemas abiertos
+- (ninguno)
+
+## Siguiente paso exacto
+Fase 4. Investigador (STORM + GPT Researcher con retrievers académicos propios).

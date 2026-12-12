@@ -1,0 +1,44 @@
+# Ficha genérica de capítulo de desarrollo. Se repite por cada capítulo del esquema aprobado en la pausa 2.
+# Referencias "APA 7, cap. N" a nivel de capítulo; confirmar apartado exacto contra el manual.
+proposito: >-
+  Desarrollar un subtema del esquema aprobado con respaldo de fuentes verificadas,
+  de forma que aporte al objetivo del trabajo.
+debe_llevar:
+  - Apertura de una o dos frases que dice qué trata el capítulo y cómo se relaciona con el objetivo
+  - Apartados con encabezados que reflejan el esquema aprobado
+  - Cita en el texto para cada afirmación que depende de una fuente
+  - Pasaje comprobado (texto abierto o PDF del usuario) para cifras, definiciones y citas textuales
+  - Tablas o figuras solo cuando aportan, con número, título y nota de fuente
+  - Cierre breve que enlaza con el capítulo siguiente
+no_debe_llevar:
+  - Contenido que pertenece a otro capítulo
+  - Párrafos que siguen de cerca el texto de una sola fuente
+  - Citas de fuentes no verificadas
+  - Datos, cifras o casos sin respaldo
+  - Tablas o figuras que el texto no menciona
+extension:
+  min: 2
+  max: 4
+  unidad: paginas
+errores_comunes:
+  - Numeración de apartados que no coincide con el capítulo (por ejemplo, apartados 4.x dentro del capítulo III)
+  - Rotular la fuente de una tabla como "Fuente:" en lugar del formato "Nota." de APA 7
+  - Citar el mismo trabajo como dos fuentes distintas
+  - Citar en una tabla una fuente que no aparece en las referencias
+  - Describir en el texto lo que la tabla ya dice, sin interpretarlo
+criterios:
+  - descripcion: Cada tabla o figura lleva número, título y, debajo, una nota con la fuente (por ejemplo "Nota. Adaptado de Autor, año")
+    fuente: APA7
+    referencia: "APA 7, cap. 7 (tablas y figuras)"
+  - descripcion: Las citas usan formato autor-año; la cita textual de menos de 40 palabras va entre comillas con página y la de 40 o más va en bloque
+    fuente: APA7
+    referencia: "APA 7, cap. 8 (citas en el texto)"
+  - descripcion: La numeración de los apartados corresponde al número del capítulo
+    fuente: PERFIL
+    referencia: "perfil una-puno-base, sección Desarrollo (provisional)"
+  - descripcion: Cada tabla o figura se menciona y se interpreta en el texto
+    fuente: PERFIL
+    referencia: "perfil una-puno-base, sección Desarrollo (provisional)"
+  - descripcion: Los encabezados corresponden a los del esquema aprobado
+    fuente: PERFIL
+    referencia: "perfil una-puno-base, sección Desarrollo (provisional)"

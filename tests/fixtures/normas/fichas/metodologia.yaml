@@ -1,0 +1,28 @@
+proposito: "Describir el diseno, procedimientos y analisis para responder a los objetivos"
+debe_llevar:
+  - "Tipo de investigacion y diseno"
+  - "Poblacion y muestra"
+  - "Instrumentos y procedimientos de recoleccion"
+  - "Analisis estadistico o cualitativo"
+  - "Consideraciones eticas"
+no_debe_llevar:
+  - "Resultados"
+  - "Discusion de hallazgos"
+extension:
+  min: 5
+  max: 10
+  unidad: "paginas"
+errores_comunes:
+  - "Diseno no acorde a los objetivos"
+  - "Muestra no representativa"
+  - "Analisis estadistico inadecuado"
+criterios:
+  - descripcion: "El diseno metodologico permite responder a los objetivos"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 4.1"
+  - descripcion: "La muestra es representativa y el tamaño adecuado"
+    fuente: "PERFIL"
+    referencia: "Reglamento UNA Puno, articulo 22"
+  - descripcion: "Los instrumentos tienen validez y confiabilidad reportadas"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 4.3"

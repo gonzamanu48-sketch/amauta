@@ -1,0 +1,27 @@
+proposito: "Revisar y sintetizar la literatura relevante para fundamentar el estudio"
+debe_llevar:
+  - "Revision sistematica de literatura relevante"
+  - "Marco conceptual y teorico"
+  - "Analisis critico de estudios previos"
+  - "Identificacion de vacios en la literatura"
+no_debe_llevar:
+  - "Resultados propios"
+  - "Metodologia del estudio actual"
+extension:
+  min: 8
+  max: 15
+  unidad: "paginas"
+errores_comunes:
+  - "Revision superficial sin analisis critico"
+  - "Fuentes desactualizadas"
+  - "Falta de sintesis entre fuentes"
+criterios:
+  - descripcion: "La revision cubre las teorias principales del tema"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 3.1"
+  - descripcion: "Se identifican vacios que justifican el estudio"
+    fuente: "APA7"
+    referencia: "Manual APA 7, seccion 3.2"
+  - descripcion: "Las citas siguen formato APA 7 correctamente"
+    fuente: "PERFIL"
+    referencia: "Normas UNA Puno, capitulo 4"
