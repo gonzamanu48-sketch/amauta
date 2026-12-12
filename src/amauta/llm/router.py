@@ -4,12 +4,52 @@ import os
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Callable, Optional
 
 import httpx
 import yaml
 
 from amauta.state import EstadoMonografia
+
+# Test mode: permite inyectar una función mock para tests sin red
+_TEST_MODE = False
+_MOCK_LLM_FUNC: Optional[Callable[[str, list[dict], str], str]] = None
+
+
+def set_test_mode(enabled: bool, mock_func: Optional[Callable[[str, list[dict], str], str]] = None) -> None:
+    """Activa/desactiva modo test. En modo test, usa mock_func en lugar de llamar a la API real."""
+    global _TEST_MODE, _MOCK_LLM_FUNC
+    _TEST_MODE = enabled
+    _MOCK_LLM_FUNC = mock_func
+
+
+def _llamar_mock(tarea: str, mensajes: list[dict], proyecto_id: str) -> str:
+    """Función mock por defecto para tests sin red."""
+    if _MOCK_LLM_FUNC:
+        return _MOCK_LLM_FUNC(mensajes, tarea, proyecto_id)
+    # Respuesta JSON genérica válida según la tarea
+    import json
+    prompt_str = str(mensajes).lower()
+    # StormOutput requiere: perspectivas, preguntas, esquema
+    # Devolvemos un JSON completo válido para StormOutput
+    return json.dumps({
+        "perspectivas": [
+            {"nombre": "Perspectiva histórica", "descripcion": "Análisis de la evolución temporal"},
+            {"nombre": "Perspectiva comparativa", "descripcion": "Contraste entre casos"},
+            {"nombre": "Perspectiva normativa", "descripcion": "Análisis del marco legal"}
+        ],
+        "preguntas": [
+            {"texto": "¿Cómo ha evolucionado X?", "perspectiva": "Perspectiva histórica"},
+            {"texto": "¿Qué diferencias existen?", "perspectiva": "Perspectiva comparativa"}
+        ],
+        "esquema": {
+            "capitulos_desarrollo": [
+                {"titulo": "Introducción general", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave uno"},
+                {"titulo": "Marco teórico", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave dos"},
+                {"titulo": "Análisis y resultados", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave tres"}
+            ]
+        }
+    })
 
 
 class LLMError(Exception):
@@ -123,6 +163,10 @@ def llamar(tarea: str, mensajes: list[dict], proyecto_id: str) -> str:
     Raises:
         LLMError: si todos los proveedores fallan
     """
+    # Modo test: usa mock si está activado
+    if _TEST_MODE:
+        return _llamar_mock(tarea, mensajes, proyecto_id)
+    
     proveedores = cargar_config()
     errores = []
     

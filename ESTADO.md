@@ -3,13 +3,13 @@
 > Pega este archivo al inicio de cada chat con Claude. OpenCode lo actualiza al final de cada sesión.
 
 **Última actualización:** 2026-12-11
-**Fase actual:** 3c — Agente Requisitos (entrevista inicial) ✓
+**Fase actual:** 4a — Esquema STORM propio (3 llamadas LLM, validación JSON, rango capítulos) ✓
 **Alcance:** solo monografía universitaria APA 7
 
 ## Resumen de relevo
 - **Líder:** Claude (arquitectura, fichas APA 7, revisión) | **Constructor:** OpenCode (implementación, tests)
 - **Bloqueos:** Ninguno técnico. Pendiente inputs de Manuel (ver abajo).
-- **Siguiente paso:** Fase 4 — Investigador (STORM + GPT Researcher con retrievers académicos).
+- **Siguiente paso:** Fase 4b — Investigador (búsqueda por palabras clave, consultas LLM, Fuentes candidatas → Verificador).
 
 ## Decisiones cerradas (no reabrir sin motivo)
 - LangGraph · GPT Researcher + STORM (como nodos) · Quarto + apaquarto + CSL APA 7 · carátula institucional con docxtpl
@@ -27,8 +27,9 @@
 - [x] **2b. Export + Zotero:** export CSL/JSON/RIS/BibTeX (claves estables, no_verificadas excluidas, informe), Zotero READ (paginación, DOI en extra, filtra adjuntos/notas, collection_key obligatorio)
 - [x] **3a. Normativo:** `normas/ficha.py`, `normas/perfil.py`, `agentes/normativo.py` con cargador que valida perfil + fichas, error claro si faltan, devuelve modelos Pydantic
 - [x] **3b. Fichas de sección y perfil UNA Puno (provisionales):** fichas y perfil cargados desde normas/, tests/test_normas_reales.py verifican carga, orden y criterios
-- [x] **3c. Agente Requisitos:** entrevista inicial para recoger requisitos del usuario (cargar_normativo, entrevistar_requisitos, guardar_perfil/requisitos/consigna, normalizar_curso_semestre, 13 tests)
-- [ ] **4. Investigador:** STORM + GPT Researcher con retrievers académicos
+- [x] **3c. Agente Requisitos:** entrevista inicial para recoger requisitos del usuario (cargar_normativo, entrevistar, guardar_perfil/consigna, normalizar_curso_semestre, 17 tests)
+- [x] **4a. Esquema STORM propio:** 3 llamadas LLM (perspectivas, preguntas, esquema), validación JSON + rango capítulos, mock router para tests, 126 tests totales
+- [ ] **4b. Investigador:** búsqueda por palabras clave (Crossref, OpenAlex, S2), consultas generadas por LLM, entrega FuenteCandidata al Verificador, pausa 3 con fuentes verificadas
 - [ ] **5. Redactor + Crítico:** plan → redacción → evaluación por criterios → similitud
 - [ ] **6. Maquetador:** apaquarto en español, carátula institucional, índice, logos del usuario, PDF
 - [ ] **7. Anonimizador:** Presidio ida y vuelta + test de fuga
@@ -54,10 +55,11 @@
 - Fase 2b completa: src/amauta/fuentes/exportar.py (asignar_claves, CSL/RIS/BibTeX, informe), src/amauta/fuentes/zotero.py (READ only, paginación, DOI en extra), tests/test_exportar.py, tests/test_zotero.py, scripts/prueba_real_fuentes.py
 - Fase 3a completa: src/amauta/normas/ficha.py (FichaSeccion, Criterio con fuente+referencia), src/amauta/normas/perfil.py (PerfilInstitucional, SeccionPerfil, FormatoPerfil, Margenes, Extension), src/amauta/agentes/normativo.py (cargar_normativo con validación completa), tests/test_ficha.py, tests/test_perfil.py, tests/test_normativo.py (12 tests)
 - Fase 3b completa: fichas y perfil UNA Puno (provisionales) en normas/, tests/test_normas_reales.py (6 tests), 104 tests totales pasan
-- Fase 3c completa: src/amauta/agentes/requisitos.py (cargar_normativo, entrevistar_requisitos, guardar_perfil/requisitos/consigna, normalizar_curso_semestre), tests/test_requisitos.py (13 tests), grafo.py nodos requisitos/aprobar_requisitos funcionales, 121 tests totales pasan
+- Fase 3c completa: src/amauta/agentes/requisitos.py (cargar_normativo, entrevistar, guardar_perfil/consigna, normalizar_curso_semestre), tests/test_requisitos.py (17 tests), grafo.py nodos requisitos/aprobar_requisitos funcionales, 126 tests totales pasan
+- Fase 4a completa: src/amauta/agentes/storm.py (perspectivas, preguntas, esquema 3 llamadas LLM, validación JSON, rango capítulos, mock router), config/modelos.yaml (límites 3 llamadas/intento, 2 intentos), grafo.py nodo storm_preescritura funcional, 126 tests totales pasan
 
 ## Problemas abiertos
 - (ninguno)
 
 ## Siguiente paso exacto
-Fase 4. Investigador (STORM + GPT Researcher con retrievers académicos propios).
+Fase 4b. Investigador (búsqueda por palabras clave en Crossref/OpenAlex/S2, consultas LLM, FuenteCandidata → Verificador, pausa 3 con fuentes verificadas).

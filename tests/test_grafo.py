@@ -5,11 +5,20 @@ from pathlib import Path
 from amauta.grafo import construir_grafo, cerrar
 from amauta.state import EstadoMonografia
 from langgraph.types import Command
+from amauta.llm.router import set_test_mode
 
 
 @pytest.fixture
 def proyecto_id():
     return "test-grafo-001"
+
+
+@pytest.fixture(autouse=True)
+def test_mode_llm():
+    """Activa modo test para el router LLM (usa mocks en lugar de API real)."""
+    set_test_mode(True)
+    yield
+    set_test_mode(False)
 
 
 @pytest.fixture

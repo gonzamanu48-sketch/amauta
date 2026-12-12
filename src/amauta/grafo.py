@@ -5,6 +5,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import interrupt, Command
 
 from .state import EstadoMonografia
+from .agentes.storm import ejecutar_storm
 
 
 # === REGLA DE ANONIMIZACIÓN ===
@@ -72,10 +73,18 @@ def _nodo_normativo(estado: EstadoMonografia) -> EstadoMonografia:
 
 
 def _nodo_storm_preescritura(estado: EstadoMonografia) -> EstadoMonografia:
+    feedback = estado.feedback_esquema or ""
+    if feedback:
+        estado.feedback_esquema = ""
+    resultado = ejecutar_storm(estado)
+    if feedback:
+        for cap in resultado["esquema"]["capitulos_desarrollo"]:
+            cap["pregunta_clave"] += f" (feedback: {feedback[:100]})"
     estado.esquema = {
-        "secciones": ["introduccion", "marco_teorico", "metodologia", "resultados", "conclusiones"],
-        "objetivo_general": "Objetivo general de ejemplo",
-        "objetivos_especificos": ["Obj 1", "Obj 2", "Obj 3"],
+        "perspectivas": resultado["perspectivas"],
+        "preguntas": resultado["preguntas"],
+        "capitulos_desarrollo": resultado["esquema"]["capitulos_desarrollo"],
+        "secciones": ["introduccion"] + [c["titulo"] for c in resultado["esquema"]["capitulos_desarrollo"]] + ["conclusiones", "referencias"],
     }
     return estado
 

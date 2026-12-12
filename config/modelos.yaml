@@ -41,6 +41,8 @@ tareas:
     descripcion: "Carga fichas APA 7 y perfil institucional; define secciones y extensión"
   - nombre: "esquema"
     descripcion: "Pre-escritura STORM: genera esquema con objetivo general y específicos"
+    max_llamadas_intento: 3
+    max_intentos: 2
   - nombre: "investigacion"
     descripcion: "Búsqueda y recopilación de fuentes académicas con metadatos reales"
   - nombre: "verificacion"

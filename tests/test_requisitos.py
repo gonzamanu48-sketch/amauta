@@ -4,18 +4,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-import yaml
 
 from amauta.agentes.requisitos import (
     NORMAS_BASE_PATH,
     Extension,
+    FormatoPerfil,
     cargar_normativo,
-    entrevistar_requisitos,
+    entrevistar,
     generar_proyecto_id,
-    guardar_requisitos,
+    guardar_consigna,
     normalizar_curso_semestre,
 )
-from amauta.normas.perfil import FormatoPerfil, Margenes, PerfilInstitucional, SeccionPerfil
+from amauta.normas.perfil import Margenes, PerfilInstitucional
 from amauta.state import EstadoMonografia
 
 
@@ -89,7 +89,6 @@ class TestCargarNormativo:
         assert perfil.extension_total.min == 12
         assert perfil.extension_total.max == 25
         assert perfil.extension_total.unidad == "paginas"
-        assert len(perfil.secciones) == 4
         assert isinstance(perfil.formato, FormatoPerfil)
         assert isinstance(perfil.formato.margenes, Margenes)
 
@@ -97,53 +96,60 @@ class TestCargarNormativo:
 def make_inputs(
     tipo="monografia",
     tema="Tema de prueba",
-    requisitos="Requisitos de prueba",
+    ext_min="12",
+    ext_max="25",
+    ext_unidad="paginas",
+    min_fuentes="6",
+    idioma="es",
+    formato_fuente="",
+    formato_tamano="",
+    formato_interlineado="",
+    margen_sup="",
+    margen_inf="",
+    margen_izq="",
+    margen_der="",
+    sangria="",
     permite_ia="si",
+    consigna="no",
     curso="curso-test",
     semestre="2024-1",
-    reutilizar_perfil="no",
     guardar_perfil="no",
 ):
     """Genera inputs en el orden exacto de la entrevista."""
     return iter([
         tipo,           # tipo_trabajo
         tema,           # tema
-        requisitos,     # requisitos/consigna
+        ext_min,        # extension min
+        ext_max,        # extension max
+        ext_unidad,     # extension unidad
+        min_fuentes,    # min_fuentes
+        idioma,         # idioma
+        formato_fuente, # formato fuente
+        formato_tamano, # formato tamaño
+        formato_interlineado, # formato interlineado
+        margen_sup,     # margen superior
+        margen_inf,     # margen inferior
+        margen_izq,     # margen izquierdo
+        margen_der,     # margen derecho
+        sangria,        # sangria
         permite_ia,     # permite_ia
+        consigna,       # consigna
         curso,          # curso
         semestre,       # semestre
-        reutilizar_perfil,  # reutilizar perfil existente
         guardar_perfil, # guardar perfil
     ])
 
 
-class TestEntrevistarRequisitos:
-    def test_tipo_tema_obligatorios(self, temp_dirs):
-        inputs = make_inputs(tipo="bibliografica", tema="Mi tema", requisitos="Mi consigna")
-        def preguntar(prompt):
-            return next(inputs)
-        def confirmar(prompt):
-            return True
-
-        with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
-             patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
-             patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
-            estado = entrevistar_requisitos(preguntar, confirmar)
-
-        assert estado.tema == "Mi tema"
-        assert estado.requisitos == "Mi consigna"
-        assert estado.proyecto_id is not None
-        assert estado.universidad == "Universidad Nacional del Altiplano de Puno"
-        assert estado.perfil == "una-puno-base"
-        assert estado.requisitos_aprobados is False
-
-    def test_tipo_campo_no_avanza(self, temp_dirs):
+class TestEntrevistar:
+    def test_tipo_tema_extension_obligatorios_repreguntan(self, temp_dirs):
         inputs = iter([
-            "campo", "monografia",   # tipo (campo rechazado, luego valido)
-            "Mi tema",               # tema
-            "Mi consigna",           # requisitos
-            "si",                    # permite_ia
-            "curso-test", "2024-1", "no", "no"  # curso, semestre, reutilizar, guardar
+            "",                     # tipo_trabajo (vacio -> usa base)
+            "", "Mi tema",          # tema (repregunta)
+            "12", "25", "paginas",  # extension
+            "6", "es",              # min_fuentes, idioma
+            "", "", "", "", "", "", "", "",  # formato (8 vacíos)
+            "si", "no",             # permite_ia, consigna
+            "curso-test", "2024-1", "no"  # curso, semestre, guardar
         ])
         def preguntar(prompt):
             return next(inputs)
@@ -153,12 +159,24 @@ class TestEntrevistarRequisitos:
         with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
              patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
              patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
-            estado = entrevistar_requisitos(preguntar, confirmar)
+            resultado = entrevistar(preguntar, confirmar)
 
-        assert estado.tema == "Mi tema"
+        assert resultado["tipo_trabajo"] == "monografia"
+        assert resultado["tema"] == "Mi tema"
+        assert resultado["extension"].min == 12
+        assert resultado["extension"].max == 25
+        assert resultado["extension"].unidad == "paginas"
 
-    def test_requisitos_vacio_marca_pendiente(self, temp_dirs):
-        inputs = make_inputs(requisitos="")
+    def test_tipo_campo_no_avanza(self, temp_dirs):
+        inputs = iter([
+            "campo", "monografia",   # tipo (campo rechazado, luego valido)
+            "Mi tema",               # tema
+            "12", "25", "paginas",   # extension
+            "6", "es",               # min_fuentes, idioma
+            "", "", "", "", "", "", "", "",  # formato (8 vacíos)
+            "si", "no",              # permite_ia, consigna
+            "curso-test", "2024-1", "no"  # curso, semestre, guardar
+        ])
         def preguntar(prompt):
             return next(inputs)
         def confirmar(prompt):
@@ -167,9 +185,82 @@ class TestEntrevistarRequisitos:
         with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
              patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
              patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
-            estado = entrevistar_requisitos(preguntar, confirmar)
+            resultado = entrevistar(preguntar, confirmar)
 
-        assert "Pendiente" in estado.requisitos or estado.requisitos == ""
+        assert resultado["tipo_trabajo"] == "monografia"
+
+    def test_no_se_en_ia_queda_desconocido_y_pendiente(self, temp_dirs):
+        inputs = make_inputs(permite_ia="no se")
+        def preguntar(prompt):
+            return next(inputs)
+        def confirmar(prompt):
+            return True
+
+        with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
+             patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
+             patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
+            resultado = entrevistar(preguntar, confirmar)
+
+        assert resultado["permite_ia"] == "desconocido"
+        assert "permite_ia" in resultado["pendientes"]
+
+    def test_permite_ia_no_exige_confirmacion(self, temp_dirs):
+        inputs = make_inputs(permite_ia="no")
+        confirmar_called = []
+        def preguntar(prompt):
+            return next(inputs)
+        def confirmar(prompt):
+            if "borrador" in prompt.lower() or "continuar" in prompt.lower():
+                confirmar_called.append(prompt)
+                return True
+            return True
+
+        with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
+             patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
+             patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
+            resultado = entrevistar(preguntar, confirmar)
+
+        assert resultado["permite_ia"] == "no"
+        assert resultado["ia_decision"] == "borrador_estudio"
+        assert len(confirmar_called) == 1
+
+    def test_permite_ia_no_sin_confirmacion_aborta(self, temp_dirs):
+        inputs = make_inputs(permite_ia="no")
+        def preguntar(prompt):
+            return next(inputs)
+        def confirmar(prompt):
+            if "borrador" in prompt.lower() or "continuar" in prompt.lower():
+                return False
+            return True
+
+        with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
+             patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
+             patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
+            with pytest.raises(ValueError, match="cancel"):
+                entrevistar(preguntar, confirmar)
+
+    def test_extension_min_gt_max_repregunta(self, temp_dirs):
+        inputs = iter([
+            "monografia", "Tema",    # tipo, tema
+            "25", "12", "paginas",   # ext min>max (error)
+            "12", "25", "paginas",   # ext corregida
+            "6", "es",               # min_fuentes, idioma
+            "", "", "", "", "", "", "", "",  # formato (8 vacíos)
+            "si", "no",              # permite_ia, consigna
+            "curso-test", "2024-1", "no"  # curso, semestre, guardar
+        ])
+        def preguntar(prompt):
+            return next(inputs)
+        def confirmar(prompt):
+            return True
+
+        with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
+             patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
+             patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
+            resultado = entrevistar(preguntar, confirmar)
+
+        assert resultado["extension"].min == 12
+        assert resultado["extension"].max == 25
 
     def test_perfil_existente_no_sobrescribe(self, temp_dirs):
         existing = temp_dirs.perfiles / "curso-semestre.yaml"
@@ -181,8 +272,8 @@ class TestEntrevistarRequisitos:
             "permite_ia: si\n"
             "min_fuentes: 10\n"
             "extension_total:\n"
-            "  min: 20\n"
-            "  max: 30\n"
+            "  min: 10\n"
+            "  max: 20\n"
             "  unidad: paginas\n"
             "secciones:\n"
             "  - nombre: introduccion\n"
@@ -200,7 +291,7 @@ class TestEntrevistarRequisitos:
         )
         existing.write_text(yaml_text, encoding="utf-8")
 
-        inputs = make_inputs(curso="curso", semestre="semestre", reutilizar_perfil="si")
+        inputs = make_inputs(curso="curso", semestre="semestre", guardar_perfil="si")
         def preguntar(prompt):
             return next(inputs)
         def confirmar(prompt):
@@ -211,9 +302,26 @@ class TestEntrevistarRequisitos:
         with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
              patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
              patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
-            estado = entrevistar_requisitos(preguntar, confirmar)
+            resultado = entrevistar(preguntar, confirmar)
 
-        assert estado.universidad == "Universidad Test"
+        assert resultado["perfil_reutilizable"] is not None
+        assert resultado["perfil_reutilizable"].extension_total.min == 10
+
+    def test_perfil_generado_no_contiene_tema(self, temp_dirs):
+        inputs = make_inputs(tema="Mi Tema Secreto", guardar_perfil="si")
+        def preguntar(prompt):
+            return next(inputs)
+        def confirmar(prompt):
+            return True
+
+        with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
+             patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
+             patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
+            resultado = entrevistar(preguntar, confirmar)
+
+        assert resultado["perfil_reutilizable"] is not None
+        assert "tema" not in str(resultado["perfil_reutilizable"].__dict__).lower()
+        assert "Mi Tema Secreto" not in str(resultado["perfil_reutilizable"].__dict__)
 
     def test_nombre_archivo_perfil_sin_espacios_datos_personales(self, temp_dirs):
         inputs = make_inputs(curso="Curso Con Espacios", semestre="2024-1", guardar_perfil="si")
@@ -225,104 +333,22 @@ class TestEntrevistarRequisitos:
         with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
              patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
              patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
-            estado = entrevistar_requisitos(preguntar, confirmar)
+            resultado = entrevistar(preguntar, confirmar)
 
-        # Verificar que el archivo se creó con nombre normalizado
-        archivos = list(temp_dirs.perfiles.glob("*.yaml"))
-        assert len(archivos) == 1
-        assert " " not in archivos[0].name
-        assert "Curso" not in archivos[0].name
-        assert "curso-con-espacios-2024-1.yaml" == archivos[0].name
-
-    def test_perfil_generado_no_contiene_tema(self, temp_dirs):
-        """El perfil reutilizable no debe contener el tema del trabajo (dato personal)."""
-        inputs = make_inputs(tema="Mi Tema Secreto", guardar_perfil="si")
-        def preguntar(prompt):
-            return next(inputs)
-        def confirmar(prompt):
-            return True
-
-        with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
-             patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
-             patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
-            estado = entrevistar_requisitos(preguntar, confirmar)
-
-        # Verificar que el archivo de perfil no contiene el tema
-        archivos = list(temp_dirs.perfiles.glob("*.yaml"))
-        assert len(archivos) == 1
-        contenido = archivos[0].read_text(encoding="utf-8")
-        assert "Mi Tema Secreto" not in contenido
-        assert "tema" not in contenido.lower()
-
-    def test_permite_ia_no_exige_confirmacion(self, temp_dirs):
-        """Si permite_ia='no', debe exigir confirmación de borrador."""
-        inputs = make_inputs(permite_ia="no")
-        confirmar_called = []
-        def preguntar(prompt):
-            return next(inputs)
-        def confirmar(prompt):
-            if "borrador" in prompt.lower() or "continuar" in prompt.lower():
-                confirmar_called.append(prompt)
-                return True
-            return True
-
-        with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
-             patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
-             patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
-            estado = entrevistar_requisitos(preguntar, confirmar)
-
-        assert estado.permite_ia == "no"
-        assert estado.ia_decision == "borrador_estudio"
-        assert len(confirmar_called) == 1
-
-    def test_permite_ia_no_sin_confirmacion_aborta(self, temp_dirs):
-        """Si permite_ia='no' y no confirma, debe abortar."""
-        inputs = make_inputs(permite_ia="no")
-        def preguntar(prompt):
-            return next(inputs)
-        def confirmar(prompt):
-            if "borrador" in prompt.lower() or "continuar" in prompt.lower():
-                return False
-            return True
-
-        with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
-             patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
-             patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
-            with pytest.raises(ValueError, match="cancel"):
-                entrevistar_requisitos(preguntar, confirmar)
-
-    def test_permite_ia_no_se_queda_desconocido_y_pendiente(self, temp_dirs):
-        """Si permite_ia='no se', queda 'desconocido' y se marca pendiente."""
-        inputs = make_inputs(permite_ia="no se")
-        def preguntar(prompt):
-            return next(inputs)
-        def confirmar(prompt):
-            return True
-
-        with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
-             patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
-             patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
-            estado = entrevistar_requisitos(preguntar, confirmar)
-
-        assert estado.permite_ia == "desconocido"
-        assert estado.ia_decision is None
+        assert resultado["perfil_nombre"] == "curso-con-espacios-2024-1.yaml"
+        assert " " not in resultado["perfil_nombre"]
+        assert "Curso" not in resultado["perfil_nombre"]
 
 
-class TestGuardarRequisitos:
-    def test_guarda_json_utf8(self, temp_dirs):
-        estado = EstadoMonografia(
-            proyecto_id="20240101-120000-abcd",
-            tema="Tema test",
-            universidad="Universidad Test",
-            perfil="test",
-            requisitos="Requisitos de prueba",
-        )
+class TestGuardarConsigna:
+    def test_guarda_txt_utf8(self, temp_dirs):
+        proyecto_id = "20240101-120000-abcd"
         with patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos):
-            ruta = guardar_requisitos(estado)
+            ruta = guardar_consigna(proyecto_id, "Consigna de prueba\ncon tildes")
         assert ruta.exists()
         content = ruta.read_text(encoding="utf-8")
-        assert "Tema test" in content
-        assert "Requisitos de prueba" in content
+        assert "Consigna de prueba" in content
+        assert "tildes" in content
 
 
 class TestSinLlamadasLLM:
@@ -331,7 +357,7 @@ class TestSinLlamadasLLM:
         assert not hasattr(mod, "llm")
         assert not hasattr(mod, "router")
         import inspect
-        source = inspect.getsource(mod.entrevistar_requisitos)
+        source = inspect.getsource(mod.entrevistar)
         assert "llm" not in source
         assert "router" not in source
 

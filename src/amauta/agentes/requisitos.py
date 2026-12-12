@@ -1,15 +1,14 @@
 import re
 import uuid
-import json
-import yaml
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
-from ..normas.perfil import Extension, FormatoPerfil, Margenes, PerfilInstitucional, SeccionPerfil
+import yaml
+
+from ..normas.perfil import Extension, FormatoPerfil, Margenes, PerfilInstitucional
 from ..state import EstadoMonografia
-from .normativo import cargar_normativo as cargar_normativo_completo
 
 BASE_DIR = Path(__file__).parent.parent.parent.parent
 NORMAS_BASE_PATH = BASE_DIR / "normas" / "perfiles" / "una-puno-base.yaml"
@@ -17,6 +16,7 @@ PROYECTOS_DIR = BASE_DIR / "proyectos"
 PERFILES_DIR = BASE_DIR / "normas" / "perfiles"
 
 TIPOS_VALIDOS = {"bibliografica", "analisis", "campo", "monografia"}
+TIPOS_OBLIGATORIOS = {"tipo_trabajo", "tema", "extension"}
 UNIDADES_VALIDAS = {"palabras", "paginas", "caracteres"}
 PERMITE_IA_VALIDOS = {"si", "no", "no se", "desconocido"}
 
@@ -45,12 +45,55 @@ def generar_proyecto_id() -> str:
 
 
 def cargar_normativo(ruta: Path = NORMAS_BASE_PATH) -> PerfilInstitucional:
-    """Wrapper que usa el cargar_normativo de agentes/normativo.py y devuelve solo el PerfilInstitucional."""
-    perfil_nombre = ruta.stem  # "una-puno-base"
-    # normativo.py espera base_path = carpeta que contiene "perfiles/" y "apa7/"
-    base_path = ruta.parent.parent
-    resultado = cargar_normativo_completo(perfil_nombre, base_path=base_path)
-    return resultado["perfil"]
+    with ruta.open(encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    extension_data = data.get("extension_total", {})
+    extension_total = Extension(
+        min=extension_data.get("min", 12),
+        max=extension_data.get("max", 25),
+        unidad=extension_data.get("unidad", "paginas"),
+    )
+    formato_data = data.get("formato", {})
+    margenes_data = formato_data.get("margenes", {})
+    margenes = Margenes(
+        superior=margenes_data.get("superior", 2.54),
+        inferior=margenes_data.get("inferior", 2.54),
+        izquierdo=margenes_data.get("izquierdo", 2.54),
+        derecho=margenes_data.get("derecho", 2.54),
+    )
+    formato = FormatoPerfil(
+        fuente=formato_data.get("fuente", "Times New Roman"),
+        tamaño=formato_data.get("tamaño", 12),
+        interlineado=formato_data.get("interlineado", 2.0),
+        margenes=margenes,
+        sangrias=formato_data.get("sangrias", 1.27),
+        logos=formato_data.get("logos", {}),
+    )
+    secciones = []
+    for s in data.get("secciones", []):
+        ext = s.get("extension", {})
+        secciones.append({
+            "nombre": s["nombre"],
+            "titulo": s["titulo"],
+            "tipo": s.get("tipo", "fija"),
+            "extension": {
+                "min": ext.get("min", 1),
+                "max": ext.get("max", 5),
+                "unidad": ext.get("unidad", "paginas"),
+            },
+            "ficha_requerida": s["ficha_requerida"],
+        })
+    return PerfilInstitucional(
+        universidad=data.get("universidad", "Universidad Nacional del Altiplano de Puno"),
+        facultad=data.get("facultad", "Facultad de Ingeniería de Minas"),
+        tipo_trabajo=data.get("tipo_trabajo", "monografia"),
+        idioma=data.get("idioma", "es"),
+        permite_ia=data.get("permite_ia", "desconocido"),
+        min_fuentes=data.get("min_fuentes", 6),
+        extension_total=extension_total,
+        secciones=secciones,
+        formato=formato,
+    )
 
 
 def guardar_perfil(perfil: PerfilInstitucional, curso: str, semestre: str) -> Path:
@@ -60,21 +103,6 @@ def guardar_perfil(perfil: PerfilInstitucional, curso: str, semestre: str) -> Pa
     ruta = PERFILES_DIR / nombre_archivo
     if ruta.exists():
         raise FileExistsError(f"Perfil ya existe: {ruta}")
-    
-    secciones_data = []
-    for sec in perfil.secciones:
-        secciones_data.append({
-            "nombre": sec.nombre,
-            "titulo": sec.titulo,
-            "tipo": sec.tipo,
-            "extension": {
-                "min": sec.extension.min,
-                "max": sec.extension.max,
-                "unidad": sec.extension.unidad,
-            },
-            "ficha_requerida": sec.ficha_requerida,
-        })
-    
     data = {
         "universidad": perfil.universidad,
         "facultad": perfil.facultad,
@@ -87,7 +115,20 @@ def guardar_perfil(perfil: PerfilInstitucional, curso: str, semestre: str) -> Pa
             "max": perfil.extension_total.max,
             "unidad": perfil.extension_total.unidad,
         },
-        "secciones": secciones_data,
+        "secciones": [
+            {
+                "nombre": sec.nombre,
+                "titulo": sec.titulo,
+                "tipo": sec.tipo,
+                "extension": {
+                    "min": sec.extension.min,
+                    "max": sec.extension.max,
+                    "unidad": sec.extension.unidad,
+                },
+                "ficha_requerida": sec.ficha_requerida,
+            }
+            for sec in perfil.secciones
+        ],
         "formato": {
             "fuente": perfil.formato.fuente,
             "tamaño": perfil.formato.tamaño,
@@ -107,26 +148,6 @@ def guardar_perfil(perfil: PerfilInstitucional, curso: str, semestre: str) -> Pa
     return ruta
 
 
-def guardar_requisitos(estado: EstadoMonografia) -> Path:
-    proyecto_dir = PROYECTOS_DIR / estado.proyecto_id
-    proyecto_dir.mkdir(parents=True, exist_ok=True)
-    ruta = proyecto_dir / "requisitos.json"
-    
-    data = {
-        "proyecto_id": estado.proyecto_id,
-        "tema": estado.tema,
-        "universidad": estado.universidad,
-        "perfil": estado.perfil,
-        "requisitos": estado.requisitos,
-        "requisitos_aprobados": estado.requisitos_aprobados,
-        "feedback_requisitos": estado.feedback_requisitos,
-        "fecha_creacion": datetime.now().isoformat(),
-    }
-    with ruta.open("w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    return ruta
-
-
 def guardar_consigna(proyecto_id: str, texto: str) -> Path:
     proyecto_dir = PROYECTOS_DIR / proyecto_id
     proyecto_dir.mkdir(parents=True, exist_ok=True)
@@ -139,13 +160,12 @@ def guardar_consigna(proyecto_id: str, texto: str) -> Path:
 def generar_resumen(estado: EstadoMonografia) -> str:
     lines = [
         f"Proyecto: {estado.proyecto_id}",
-        f"Universidad: {estado.universidad}",
-        f"Perfil: {estado.perfil}",
         f"Tema: {estado.tema}",
         f"Requisitos: {estado.requisitos}",
+        f"Permite IA: {estado.permite_ia}",
     ]
-    if estado.feedback_requisitos:
-        lines.append(f"Feedback: {estado.feedback_requisitos}")
+    if estado.ia_decision:
+        lines.append(f"Decisión IA: {estado.ia_decision}")
     return "\n".join(lines)
 
 
@@ -172,10 +192,21 @@ def preguntar_tema(preguntar: Callable[[str], str]) -> str:
         print("  El tema es obligatorio.")
 
 
-def preguntar_texto_libre(preguntar: Callable[[str], str], prompt: str, default: str = "") -> str:
-    default_str = f" [{default}]" if default else ""
-    resp = preguntar(f"{prompt}{default_str}: ").strip()
-    return resp if resp else default
+def preguntar_extension(preguntar: Callable[[str], str], base: Extension) -> Extension:
+    while True:
+        resp_min = preguntar(f"Extensión mínima ({base.unidad}) [{base.min}]: ").strip()
+        resp_max = preguntar(f"Extensión máxima ({base.unidad}) [{base.max}]: ").strip()
+        prompt = f"Unidad (palabras/paginas/caracteres) [{base.unidad}]: "
+        resp_unidad = preguntar(prompt).strip().lower()
+
+        min_val = int(resp_min) if resp_min else base.min
+        max_val = int(resp_max) if resp_max else base.max
+        unidad = resp_unidad if resp_unidad in UNIDADES_VALIDAS else base.unidad
+
+        try:
+            return Extension(min=min_val, max=max_val, unidad=unidad)
+        except ValueError as e:
+            print(f"  Error: {e}")
 
 
 def preguntar_opcional(preguntar: Callable[[str], str], prompt: str, default: Any = None) -> Any:
@@ -186,16 +217,51 @@ def preguntar_opcional(preguntar: Callable[[str], str], prompt: str, default: An
     return resp
 
 
-def preguntar_curso_semestre(preguntar: Callable[[str], str]) -> tuple[str, str]:
-    while True:
-        curso = preguntar("Curso (ej: metodologia-investigacion): ").strip()
-        semestre = preguntar("Semestre (ej: 2024-1): ").strip()
-        try:
-            curso_norm = normalizar_curso_semestre(curso)
-            semestre_norm = normalizar_curso_semestre(semestre)
-            return curso_norm, semestre_norm
-        except ValueError as e:
-            print(f"  Error: {e}")
+def preguntar_min_fuentes(preguntar: Callable[[str], str], base: int | None) -> int | None:
+    resp = preguntar_opcional(preguntar, "Mínimo de fuentes", base)
+    if resp is None or resp == "":
+        return None
+    try:
+        return int(resp)
+    except ValueError:
+        print("  Valor inválido, se deja como pendiente")
+        return None
+
+
+def preguntar_idioma(preguntar: Callable[[str], str], base: str | None) -> str | None:
+    return preguntar_opcional(preguntar, "Idioma", base)
+
+
+def preguntar_formato(preguntar: Callable[[str], str], base: FormatoPerfil | None) -> FormatoPerfil | None:
+    print("Formato (deja vacío para usar base o marcar pendiente):")
+    fuente = preguntar_opcional(preguntar, "  Fuente", base.fuente if base else None)
+    tamaño = preguntar_opcional(preguntar, "  Tamaño", base.tamaño if base else None)
+    interlineado = preguntar_opcional(
+        preguntar, "  Interlineado", base.interlineado if base else None
+    )
+    margenes = None
+    if base and base.margenes:
+        margenes_dict = base.margenes.model_dump()
+        margenes = {}
+        for k, v in margenes_dict.items():
+            resp = preguntar_opcional(preguntar, f"  Margen {k}", v)
+            if resp is not None:
+                try:
+                    margenes[k] = float(resp)
+                except ValueError:
+                    pass
+    sangria = preguntar_opcional(preguntar, "  Sangría", base.sangrias if base else None)
+
+    if any(v is not None for v in [fuente, tamaño, interlineado, margenes, sangria]):
+        return FormatoPerfil(
+            fuente=fuente,
+            tamaño=int(tamaño) if tamaño is not None else None,
+            interlineado=float(interlineado) if interlineado is not None else None,
+            margenes=Margenes(**margenes) if margenes else None,
+            sangrias=float(sangria) if sangria is not None else None,
+            logos={},
+        )
+    return None
 
 
 def preguntar_permite_ia(
@@ -221,11 +287,40 @@ def preguntar_permite_ia(
     return resp, None
 
 
-def entrevistar_requisitos(
+def preguntar_consigna(preguntar: Callable[[str], str]) -> str | None:
+    resp = preguntar("¿Quieres pegar la consigna/rúbrica? (si/no): ").strip().lower()
+    if resp == "si":
+        print("Pega la consigna (Ctrl+D o línea vacía para terminar):")
+        lineas = []
+        while True:
+            try:
+                linea = input()
+                if not linea:
+                    break
+                lineas.append(linea)
+            except EOFError:
+                break
+        return "\n".join(lineas) if lineas else None
+    return None
+
+
+def preguntar_curso_semestre(preguntar: Callable[[str], str]) -> tuple[str, str]:
+    while True:
+        curso = preguntar("Curso (ej: metodologia-investigacion): ").strip()
+        semestre = preguntar("Semestre (ej: 2024-1): ").strip()
+        try:
+            curso_norm = normalizar_curso_semestre(curso)
+            semestre_norm = normalizar_curso_semestre(semestre)
+            return curso_norm, semestre_norm
+        except ValueError as e:
+            print(f"  Error: {e}")
+
+
+def entrevistar(
     preguntar: Callable[[str], str],
     confirmar: Callable[[str], bool],
     base_path: Path = NORMAS_BASE_PATH,
-) -> EstadoMonografia:
+) -> dict:
     perfil_base = cargar_normativo(base_path)
     proyecto_id = generar_proyecto_id()
 
@@ -233,34 +328,56 @@ def entrevistar_requisitos(
 
     tipo = preguntar_tipo_trabajo(preguntar, "monografia")
     tema = preguntar_tema(preguntar)
-    requisitos_texto = preguntar_texto_libre(
-        preguntar,
-        "Requisitos / consigna / rúbrica (deja vacío si no tienes)",
-        ""
-    )
-
-    permite_ia, ia_decision = preguntar_permite_ia(preguntar, confirmar, perfil_base.permite_ia)
+    extension = preguntar_extension(preguntar, perfil_base.extension_total)
 
     pendientes: list[str] = []
-    if not requisitos_texto:
-        pendientes.append("consigna")
+
+    min_fuentes = preguntar_min_fuentes(preguntar, perfil_base.min_fuentes)
+    if min_fuentes is None:
+        pendientes.append("min_fuentes")
+
+    idioma = preguntar_idioma(preguntar, perfil_base.idioma)
+    if idioma is None:
+        pendientes.append("idioma")
+
+    formato = preguntar_formato(preguntar, perfil_base.formato)
+    if formato is None:
+        pendientes.append("formato")
+
+    permite_ia, ia_decision = preguntar_permite_ia(preguntar, confirmar, perfil_base.permite_ia)
     if permite_ia == "desconocido":
         pendientes.append("permite_ia")
 
-    estado = EstadoMonografia(
-        proyecto_id=proyecto_id,
-        tema=tema,
-        universidad=perfil_base.universidad,
-        perfil="una-puno-base",
-        requisitos=requisitos_texto or "Pendiente de definir con el docente",
-        requisitos_aprobados=False,
-        feedback_requisitos="",
-    )
-    # Agregar campos dinámicos para permitir_ia
-    estado.permite_ia = permite_ia
-    estado.ia_decision = ia_decision
+    consigna_texto = preguntar_consigna(preguntar)
+    consigna_path = None
+    if consigna_texto:
+        consigna_path = str(guardar_consigna(proyecto_id, consigna_texto))
 
-    guardar_requisitos(estado)
+    requisitos_texto = f"Tipo: {tipo}\nTema: {tema}\nExtensión: {extension.min}-{extension.max} {extension.unidad}"
+    if min_fuentes:
+        requisitos_texto += f"\nMín. fuentes: {min_fuentes}"
+    if idioma:
+        requisitos_texto += f"\nIdioma: {idioma}"
+    if formato:
+        fmt = formato
+        parts = []
+        if fmt.fuente:
+            parts.append(f"fuente={fmt.fuente}")
+        if fmt.tamaño:
+            parts.append(f"tamaño={fmt.tamaño}")
+        if fmt.interlineado:
+            parts.append(f"interlineado={fmt.interlineado}")
+        if fmt.margenes:
+            parts.append(f"márgenes={fmt.margenes}")
+        if fmt.sangrias:
+            parts.append(f"sangría={fmt.sangrias}")
+        if parts:
+            requisitos_texto += f"\nFormato: {', '.join(parts)}"
+    requisitos_texto += f"\nPermite IA: {permite_ia}"
+    if ia_decision:
+        requisitos_texto += f"\nDecisión IA: {ia_decision}"
+    if pendientes:
+        requisitos_texto += f"\nPendientes: {', '.join(pendientes)}"
 
     print("\n--- Perfil reutilizable ---")
     curso, semestre = preguntar_curso_semestre(preguntar)
@@ -272,16 +389,12 @@ def entrevistar_requisitos(
         if confirmar("¿Reutilizar perfil existente? (si/no): "):
             with perfil_ruta.open(encoding="utf-8") as f:
                 data = yaml.safe_load(f)
-            extension_total = data.get("extension_total", {"min": 12, "max": 25, "unidad": "paginas"})
-            secciones = []
-            for s in data.get("secciones", []):
-                secciones.append(SeccionPerfil(
-                    nombre=s["nombre"],
-                    titulo=s["titulo"],
-                    tipo=s.get("tipo", "fija"),
-                    extension=s.get("extension", {"min": 1, "max": 5, "unidad": "paginas"}),
-                    ficha_requerida=s["ficha_requerida"],
-                ))
+            extension_data = data.get("extension_total", {})
+            extension_perfil = Extension(
+                min=extension_data.get("min", 12),
+                max=extension_data.get("max", 25),
+                unidad=extension_data.get("unidad", "paginas"),
+            )
             formato_data = data.get("formato", {})
             margenes_data = formato_data.get("margenes", {})
             margenes = Margenes(
@@ -290,12 +403,12 @@ def entrevistar_requisitos(
                 izquierdo=margenes_data.get("izquierdo", 2.54),
                 derecho=margenes_data.get("derecho", 2.54),
             )
-            formato = FormatoPerfil(
-                fuente=formato_data.get("fuente", "Times New Roman"),
-                tamaño=formato_data.get("tamaño", 12),
-                interlineado=formato_data.get("interlineado", 2.0),
-                margenes=margenes,
-                sangrias=formato_data.get("sangrias", 1.27),
+            formato_perfil = FormatoPerfil(
+                fuente=formato_data.get("fuente"),
+                tamaño=formato_data.get("tamaño"),
+                interlineado=formato_data.get("interlineado"),
+                margenes=margenes if margenes else None,
+                sangrias=formato_data.get("sangrias"),
                 logos=formato_data.get("logos", {}),
             )
             perfil_reutilizable = PerfilInstitucional(
@@ -304,14 +417,11 @@ def entrevistar_requisitos(
                 tipo_trabajo=data.get("tipo_trabajo", "monografia"),
                 idioma=data.get("idioma", "es"),
                 permite_ia=data.get("permite_ia", "desconocido"),
-                min_fuentes=data.get("min_fuentes", 6),
-                extension_total=extension_total,
-                secciones=secciones,
-                formato=formato,
+                min_fuentes=data.get("min_fuentes"),
+                extension_total=extension_perfil,
+                secciones=data.get("secciones", []),
+                formato=formato_perfil,
             )
-            # Actualizar estado con el perfil reutilizado
-            estado.universidad = perfil_reutilizable.universidad
-            estado.perfil = f"{curso}-{semestre}"
         else:
             print("Se usará perfil base para esta sesión (no se guarda nuevo perfil).")
     else:
@@ -330,14 +440,28 @@ def entrevistar_requisitos(
             guardar_perfil(perfil_reutilizable, curso, semestre)
             print(f"Perfil guardado en: {perfil_ruta}")
 
-    return estado
+    return {
+        "proyecto_id": proyecto_id,
+        "tipo_trabajo": tipo,
+        "tema": tema,
+        "extension": extension,
+        "min_fuentes": min_fuentes,
+        "idioma": idioma,
+        "formato": formato,
+        "permite_ia": permite_ia,
+        "ia_decision": ia_decision,
+        "pendientes": pendientes,
+        "consigna_path": consigna_path,
+        "requisitos_texto": requisitos_texto,
+        "perfil_reutilizable": perfil_reutilizable,
+        "perfil_nombre": perfil_ruta.name if perfil_reutilizable else None,
+    }
 
 
 __all__ = [
-    "entrevistar_requisitos",
+    "entrevistar",
     "cargar_normativo",
     "guardar_perfil",
-    "guardar_requisitos",
     "guardar_consigna",
     "generar_resumen",
     "normalizar_curso_semestre",
