@@ -6,6 +6,8 @@ from langgraph.types import interrupt, Command
 
 from .state import EstadoMonografia
 from .agentes.storm import ejecutar_storm
+from .agentes.investigador import ejecutar_investigador
+from .agentes.verificador import verificar_fuentes
 
 
 # === REGLA DE ANONIMIZACIÓN ===
@@ -107,24 +109,39 @@ def _nodo_aprobar_esquema(estado: EstadoMonografia) -> Command[Literal["investig
 
 
 def _nodo_investigador(estado: EstadoMonografia) -> EstadoMonografia:
-    estado.fuentes = {
-        "fuente1": {"clave": "fuente1", "estado": "verificada", "doi": "10.1000/test1", "url": "https://example.com/1", "nivel_lectura": "alto"},
-        "fuente2": {"clave": "fuente2", "estado": "no_verificado", "url": "https://example.com/2", "nivel_lectura": "medio"},
-    }
+    resultado = ejecutar_investigador(estado)
+    estado.fuentes_candidatas = resultado["fuentes_candidatas"]
+    estado.fuentes_por_capitulo = resultado["fuentes_por_capitulo"]
+    estado.tope_api_alcanzado = resultado.get("tope_alcanzado", False)
     return estado
 
 
 def _nodo_verificador(estado: EstadoMonografia) -> EstadoMonografia:
+    from .agentes.verificador import verificar_fuentes
+    resultado = verificar_fuentes(estado)
+    estado.fuentes = resultado["fuentes"]
+    estado.no_verificadas = resultado.get("no_verificadas", [])
     return estado
 
 
 def _nodo_aprobar_fuentes(estado: EstadoMonografia) -> Command[Literal["redactor", "investigador"]]:
+    verificadas = [v for v in estado.fuentes.values() if getattr(v, "estado", None) == "verificada"]
+    min_fuentes = estado.perfil_institucional.get("min_fuentes", 6)
+    aviso_extra = ""
+    if len(verificadas) < min_fuentes:
+        aviso_extra = f"\n\n⚠ ADVERTENCIA: Solo {len(verificadas)} fuentes verificadas de {min_fuentes} mínimas requeridas. El trabajo NO se completará con fuentes dudosas. Puede rechazar para buscar más o aprobar asumiendo la limitación."
+    
     resultado = interrupt({
         "pregunta": "¿Aprueba las fuentes?",
-        "estado_actual": {"fuentes": {k: v for k, v in estado.fuentes.items()}}
+        "estado_actual": {
+            "fuentes_verificadas": {k: v for k, v in estado.fuentes.items() if getattr(v, "estado", None) == "verificada"},
+            "fuentes_no_verificadas": {k: v for k, v in estado.fuentes.items() if getattr(v, "estado", None) == "no_verificado"},
+            "total_verificadas": len(verificadas),
+            "min_fuentes_perfil": min_fuentes,
+        }
     })
     accion = resultado.get("accion", "rechazar")
-    feedback = resultado.get("feedback", "")
+    feedback = resultado.get("feedback", "")[:500]
     if accion == "aprobar":
         estado.fuentes_aprobadas = True
         estado.feedback_fuentes = feedback

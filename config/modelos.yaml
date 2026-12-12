@@ -41,6 +41,7 @@ tareas:
   - nombre: "investigacion"
     descripcion: "Búsqueda y recopilación de fuentes académicas con metadatos reales"
     timeout: 60
+    max_api_calls_por_fase: 60
   - nombre: "verificacion"
     descripcion: "Comprueba DOI/URL contra Crossref/OpenAlex/Semantic Scholar"
     timeout: 60

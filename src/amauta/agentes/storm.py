@@ -63,16 +63,16 @@ class StormOutput(BaseModel):
     esquema: EsquemaOutput
 
 
-def _tiene_contenido_prohibido(texto: str) -> bool:
+def _tiene_contenido_prohibido(texto: str, es_titulo: bool = False) -> bool:
     import re
     # Primero, verificar contenido explícitamente prohibido ANTES de limpiar
-    # DOI
+    # DOI - siempre prohibido
     if re.search(r"\b10\.\d{4,9}/[-._;()/:A-Z0-9]+\b", texto, re.IGNORECASE):
         return True
-    # URL
+    # URL - siempre prohibido
     if re.search(r"https?://\S+", texto):
         return True
-    # Citas autor-año: (García, 2020), (García 2020), García, 2020, García et al. (2020), García et al. 2020
+    # Citas autor-año: (García, 2020), (García 2020), García, 2020, García et al. (2020), García et al. 2020 - siempre prohibido
     if re.search(r"\(\w+(?:,\s*\w+)*,\s*\d{4}\)", texto):
         return True
     if re.search(r"\(\w+(?:\s+et\s+al\.)?\s+\d{4}\)", texto):
@@ -83,9 +83,15 @@ def _tiene_contenido_prohibido(texto: str) -> bool:
         return True
     if re.search(r"\b\w+\s+et\s+al\.\s*\d{4}\b", texto):
         return True
-    # Porcentajes: 45%, 45 %, 45,5% - NO usar \b después de % porque % no es char de palabra
+    # Porcentajes: 45%, 45 %, 45,5% - siempre prohibido
     if re.search(r"\b\d+(?:[.,]\d+)?\s*%", texto):
         return True
+    
+    # Si es título, NO rechazar cantidades con unidad ni números sueltos
+    if es_titulo:
+        return False
+    
+    # Para subpuntos y pregunta_clave: también rechazar cantidades con unidad/escala y números sueltos
     # Cantidades con unidad o escala: "3 millones", "2 mil toneladas", "5 km", "10 m"
     if re.search(r"\b\d+(?:[.,]\d+)?\s+(?:millones?|mil(?:lones?)?|billones?|km|m|cm|mm|kg|g|t|ha|toneladas?)\b", texto, re.IGNORECASE):
         return True
@@ -114,9 +120,6 @@ def _tiene_contenido_prohibido(texto: str) -> bool:
     texto_limpio = re.sub(r"\b[A-ZÁÉÍÓÚÑ]\w*\s+\d+(?:\.\d+)?\b", "", texto_limpio)
     
     # Ahora verificar si quedan números prohibidos en el texto limpio
-    # Porcentajes - SIN \b después de %
-    if re.search(r"\b\d+(?:[.,]\d+)?\s*%", texto_limpio):
-        return True
     # Cantidades con unidad o escala
     if re.search(r"\b\d+(?:[.,]\d+)?\s+(?:millones?|mil(?:lones?)?|billones?|km|m|cm|mm|kg|g|t|ha|toneladas?)\b", texto_limpio, re.IGNORECASE):
         return True
@@ -256,10 +259,14 @@ Responde SOLO con JSON válido:
         
         hay_prohibido = False
         for cap in resultado.capitulos_desarrollo:
-            for campo in [cap.titulo] + cap.subpuntos:
-                if _tiene_contenido_prohibido(campo):
+            if _tiene_contenido_prohibido(cap.titulo, es_titulo=True):
+                hay_prohibido = True
+                prompt = f"{prompt}\n\nSe detectó contenido prohibido (DOI, URL, cita autor-año, porcentaje) en título: '{cap.titulo[:100]}'. Genera SOLO títulos descriptivos SIN DOI, URL, cita autor-año, porcentajes. Reintenta."
+                break
+            for subpunto in cap.subpuntos:
+                if _tiene_contenido_prohibido(subpunto, es_titulo=False):
                     hay_prohibido = True
-                    prompt = f"{prompt}\n\nSe detectó contenido prohibido (cifras, unidades, DOIs, URLs, citas) en: '{campo[:100]}'. Genera SOLO títulos y subpuntos descriptivos SIN números, porcentajes, unidades, fechas, DOIs, URLs ni citas. Reintenta."
+                    prompt = f"{prompt}\n\nSe detectó contenido prohibido (cifras, unidades, DOIs, URLs, citas) en subpunto: '{subpunto[:100]}'. Genera SOLO subpuntos descriptivos SIN números, porcentajes, unidades, fechas, DOIs, URLs ni citas. Reintenta."
                     break
             if hay_prohibido:
                 break

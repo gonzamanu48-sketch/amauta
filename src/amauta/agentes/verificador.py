@@ -332,3 +332,40 @@ class VerificadorFuentes:
         self.crossref.cerrar()
         self.openalex.cerrar()
         self.semantic_scholar.cerrar()
+
+
+def verificar_fuentes(estado) -> dict:
+    from ..state import FuenteCandidata
+    
+    verificador = VerificadorFuentes()
+    client = httpx.Client(timeout=20.0, follow_redirects=True)
+    
+    fuentes_verificadas = {}
+    no_verificadas = []
+    
+    for fc in estado.fuentes_candidatas:
+        candidata = FuenteCandidata(
+            clave=fc.clave,
+            doi=fc.doi,
+            url=fc.url,
+            titulo_citado=fc.titulo or "",
+        )
+        verificada = verificador.verificar_fuente(candidata, client)
+        # Preservar nivel_lectura del estado
+        if verificada.estado == "verificada" and fc.nivel_lectura:
+            verificada.nivel_lectura = fc.nivel_lectura
+        fuentes_verificadas[verificada.clave] = verificada.model_dump()
+        if verificada.estado == "no_verificado":
+            no_verificadas.append({
+                "clave": verificada.clave,
+                "motivo": verificada.motivo,
+                "titulo": verificada.titulo,
+            })
+    
+    verificador.cerrar()
+    client.close()
+    
+    return {
+        "fuentes": fuentes_verificadas,
+        "no_verificadas": no_verificadas,
+    }

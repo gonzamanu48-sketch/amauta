@@ -63,9 +63,13 @@ class EstadoMonografia(BaseModel):
     esquema_aprobado: bool = False
     feedback_esquema: str = ""
 
+    fuentes_candidatas: list[FuenteVerificada] = []
+    fuentes_por_capitulo: dict[str, list[str]] = {}
     fuentes: dict[str, FuenteVerificada] = {}
     fuentes_aprobadas: bool = False
     feedback_fuentes: str = ""
+    tope_api_alcanzado: bool = False
+    no_verificadas: list[dict] = []
 
     secciones: dict[str, SeccionRedactada] = {}
     correcciones: dict[str, int] = {}

@@ -1,6 +1,6 @@
 import os
 import urllib.parse
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from .base import ClienteBase, MetadatosFuente, ErrorFuente
 
 
@@ -9,6 +9,39 @@ class ClienteCrossref(ClienteBase):
         super().__init__(timeout, max_reintentos)
         self.base_url = "https://api.crossref.org"
         self.email = os.environ.get("CONTACTO_EMAIL", "")
+
+    def buscar(self, consulta: str, limite: int = 10) -> List[dict]:
+        url = f"{self.base_url}/works"
+        params = {
+            "query.bibliographic": consulta,
+            "rows": limite,
+            "select": "DOI,title,author,published-print,published-online,created,container-title,URL",
+        }
+        if self.email:
+            params["mailto"] = self.email
+        
+        headers = {"User-Agent": f"Amauta/1.0 (mailto:{self.email})"} if self.email else {"User-Agent": "Amauta/1.0"}
+        
+        try:
+            respuesta = self._hacer_peticion(url, headers=headers, params=params)
+        except Exception as e:
+            raise
+        
+        if respuesta.status_code != 200:
+            raise Exception(f"Crossref búsqueda HTTP {respuesta.status_code}: {respuesta.text[:200]}")
+        
+        try:
+            data = respuesta.json()
+        except Exception as e:
+            raise Exception(f"Error parseando JSON Crossref búsqueda: {e}")
+        
+        resultados = []
+        if "message" in data and "items" in data["message"]:
+            for item in data["message"]["items"]:
+                metadatos = self._extraer_metadatos(item)
+                if metadatos:
+                    resultados.append(metadatos)
+        return resultados
 
     def _normalizar_doi(self, doi: str) -> str:
         doi = doi.strip()

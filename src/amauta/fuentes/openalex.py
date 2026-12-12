@@ -11,6 +11,56 @@ class ClienteOpenAlex(ClienteBase):
         self.email = os.environ.get("CONTACTO_EMAIL", "")
         self.api_key = os.environ.get("OPENALEX_API_KEY", "")
 
+    def _reconstruir_abstract(self, abstract_inverted_index: Optional[Dict[str, List[int]]]) -> Optional[str]:
+        if not abstract_inverted_index:
+            return None
+        max_pos = max(max(posiciones) for posiciones in abstract_inverted_index.values())
+        palabras = [""] * (max_pos + 1)
+        for palabra, posiciones in abstract_inverted_index.items():
+            for pos in posiciones:
+                if pos < len(palabras):
+                    palabras[pos] = palabra
+        return " ".join(palabras)
+
+    def buscar(self, consulta: str, limite: int = 10) -> List[dict]:
+        url = f"{self.base_url}/works"
+        params = {
+            "search": consulta,
+            "per-page": limite,
+            "select": "doi,title,authorships,publication_year,host_venue,primary_location,open_access,abstract_inverted_index",
+        }
+        if self.email:
+            params["mailto"] = self.email
+        if self.api_key:
+            params["api_key"] = self.api_key
+        
+        headers = {"User-Agent": f"Amauta/1.0 (mailto:{self.email})"} if self.email else {"User-Agent": "Amauta/1.0"}
+        
+        try:
+            respuesta = self._hacer_peticion(url, headers=headers, params=params)
+        except Exception as e:
+            raise
+        
+        if respuesta.status_code != 200:
+            raise Exception(f"OpenAlex búsqueda HTTP {respuesta.status_code}: {respuesta.text[:200]}")
+        
+        try:
+            data = respuesta.json()
+        except Exception as e:
+            raise Exception(f"Error parseando JSON OpenAlex búsqueda: {e}")
+        
+        resultados = []
+        if "results" in data:
+            for obra in data["results"]:
+                metadatos = self._extraer_metadatos(obra)
+                if metadatos:
+                    # Reconstruir abstract si está disponible
+                    abstract = self._reconstruir_abstract(obra.get("abstract_inverted_index"))
+                    if abstract:
+                        metadatos["abstract"] = abstract
+                    resultados.append(metadatos)
+        return resultados
+
     def _normalizar_doi(self, doi: str) -> str:
         doi = doi.strip()
         if doi.startswith("https://doi.org/"):

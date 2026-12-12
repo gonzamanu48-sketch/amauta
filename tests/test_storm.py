@@ -61,6 +61,15 @@ class TestContenidoProhibido:
         assert _tiene_contenido_prohibido("En el año 2020 hubo 100 casos") is True
         assert _tiene_contenido_prohibido("El 45% de la población") is True
 
+    def test_titulo_las_5_fuerzas_porter_aceptado(self):
+        assert _tiene_contenido_prohibido("Las 5 fuerzas de Porter", es_titulo=True) is False
+
+    def test_titulo_porcentaje_rechazado(self):
+        assert _tiene_contenido_prohibido("Reducción del 45 %", es_titulo=True) is True
+
+    def test_subpunto_cantidad_con_unidad_rechazado(self):
+        assert _tiene_contenido_prohibido("3 millones de toneladas", es_titulo=False) is True
+
 
 class TestValidarJsonSchema:
     def test_json_valido(self):

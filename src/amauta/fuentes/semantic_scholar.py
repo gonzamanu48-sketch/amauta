@@ -1,6 +1,6 @@
 import os
 import urllib.parse
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from .base import ClienteBase, MetadatosFuente, ErrorFuente
 
 
@@ -9,6 +9,44 @@ class ClienteSemanticScholar(ClienteBase):
         super().__init__(timeout, max_reintentos)
         self.base_url = "https://api.semanticscholar.org/graph/v1"
         self.api_key = os.environ.get("SEMANTIC_SCHOLAR_API_KEY", "")
+
+    def buscar(self, consulta: str, limite: int = 10) -> List[dict]:
+        url = f"{self.base_url}/paper/search"
+        params = {
+            "query": consulta,
+            "limit": limite,
+            "fields": "title,authors,year,venue,journal,url,externalIds,abstract",
+        }
+        
+        headers = {"User-Agent": "Amauta/1.0"}
+        if self.api_key:
+            headers["x-api-key"] = self.api_key
+        
+        try:
+            respuesta = self._hacer_peticion(url, headers=headers, params=params)
+        except Exception as e:
+            raise
+        
+        if respuesta.status_code == 429:
+            # Rate limit: no rompemos el flujo, devolvemos lista vacía
+            return []
+        if respuesta.status_code != 200:
+            raise Exception(f"Semantic Scholar búsqueda HTTP {respuesta.status_code}: {respuesta.text[:200]}")
+        
+        try:
+            data = respuesta.json()
+        except Exception as e:
+            raise Exception(f"Error parseando JSON Semantic Scholar búsqueda: {e}")
+        
+        resultados = []
+        if "data" in data:
+            for paper in data["data"]:
+                metadatos = self._extraer_metadatos(paper)
+                if metadatos:
+                    if paper.get("abstract"):
+                        metadatos["abstract"] = paper["abstract"]
+                    resultados.append(metadatos)
+        return resultados
 
     def _normalizar_doi(self, doi: str) -> str:
         doi = doi.strip()

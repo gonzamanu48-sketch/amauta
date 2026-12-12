@@ -1,12 +1,106 @@
 import pytest
 import sqlite3
 import json
+import sys
 from pathlib import Path
 from unittest.mock import patch
 from amauta.grafo import construir_grafo, cerrar
 from amauta.state import EstadoMonografia
 from langgraph.types import Command
 from amauta.llm.router import llamar as llamar_real
+
+# Patch the router before any module imports it
+def mock_llamar(tarea: str, mensajes: list[dict], proyecto_id: str) -> str:
+    import json
+    prompt_str = str(mensajes).lower()
+    
+    if "rango obligatorio" in prompt_str or "capitulos_desarrollo" in prompt_str:
+        return json.dumps({
+            "capitulos_desarrollo": [
+                {"titulo": "Introducción general", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave uno"},
+                {"titulo": "Marco teórico", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave dos"},
+                {"titulo": "Análisis y resultados", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave tres"}
+            ]
+        })
+    if "preguntas de investigaci" in prompt_str or "máximo 4 preguntas" in prompt_str or "maximo 4 preguntas" in prompt_str:
+        return json.dumps({
+            "preguntas": [
+                {"texto": "¿Cómo ha evolucionado X?", "perspectiva": "Perspectiva histórica"},
+                {"texto": "¿Qué diferencias existen?", "perspectiva": "Perspectiva comparativa"}
+            ]
+        })
+    if "perspectivas académicas" in prompt_str or "perspectivas academicas" in prompt_str:
+        return json.dumps({
+            "perspectivas": [
+                {"nombre": "Perspectiva histórica", "descripcion": "Análisis de la evolución temporal"},
+                {"nombre": "Perspectiva comparativa", "descripcion": "Contraste entre casos"},
+                {"nombre": "Perspectiva normativa", "descripcion": "Análisis del marco legal"}
+            ]
+        })
+    if "consultas de b" in prompt_str or "consultas de investigaci" in prompt_str:
+        return json.dumps({
+            "consultas": [
+                {"capitulo": "Introducción general", "consulta_es": "búsqueda en español", "consulta_en": "search in English", "consulta_libre": "tercera consulta"},
+                {"capitulo": "Marco teórico", "consulta_es": "búsqueda en español 2", "consulta_en": "search in English 2", "consulta_libre": "tercera consulta 2"},
+                {"capitulo": "Análisis y resultados", "consulta_es": "búsqueda en español 3", "consulta_en": "search in English 3", "consulta_libre": "tercera consulta 3"}
+            ]
+        })
+    return json.dumps({"resultado": "mock"})
+
+# Apply patch before importing modules that use the router
+import amauta.llm.router
+amauta.llm.router.llamar = mock_llamar
+import amauta.agentes.storm
+amauta.agentes.storm.call_llm = mock_llamar
+import amauta.agentes.investigador
+amauta.agentes.investigador.call_llm = mock_llamar
+
+# Mock the source clients to avoid real API calls
+class MockClienteCrossref:
+    def buscar(self, consulta, limite=10):
+        return []
+    def cerrar(self):
+        pass
+
+class MockClienteOpenAlex:
+    def buscar(self, consulta, limite=10):
+        return []
+    def _reconstruir_abstract(self, abstract_inverted_index):
+        if not abstract_inverted_index:
+            return None
+        max_pos = max(max(posiciones) for posiciones in abstract_inverted_index.values())
+        palabras = [""] * (max_pos + 1)
+        for palabra, posiciones in abstract_inverted_index.items():
+            for pos in posiciones:
+                if pos < len(palabras):
+                    palabras[pos] = palabra
+        return " ".join(palabras)
+    def cerrar(self):
+        pass
+
+class MockClienteSemanticScholar:
+    def buscar(self, consulta, limite=10):
+        return []
+    def _hacer_peticion(self, url, headers=None, params=None):
+        mock_resp = MagicMock()
+        mock_resp.status_code = 429
+        mock_resp.text = "Rate limit"
+        return mock_resp
+    def cerrar(self):
+        pass
+
+import amauta.fuentes.crossref
+amauta.fuentes.crossref.ClienteCrossref = MockClienteCrossref
+import amauta.fuentes.openalex
+amauta.fuentes.openalex.ClienteOpenAlex = MockClienteOpenAlex
+import amauta.fuentes.semantic_scholar
+amauta.fuentes.semantic_scholar.ClienteSemanticScholar = MockClienteSemanticScholar
+
+# Also patch in the investigator module where they're imported
+import amauta.agentes.investigador
+amauta.agentes.investigador.ClienteCrossref = MockClienteCrossref
+amauta.agentes.investigador.ClienteOpenAlex = MockClienteOpenAlex
+amauta.agentes.investigador.ClienteSemanticScholar = MockClienteSemanticScholar
 
 
 @pytest.fixture
@@ -37,46 +131,7 @@ def estado_inicial(proyecto_id):
     )
 
 
-@pytest.fixture(autouse=True)
-def mock_llm_router():
-    """Mock del router LLM para tests sin red."""
-    call_count = {"n": 0}
-    
-    def mock_llamar(tarea: str, mensajes: list[dict], proyecto_id: str) -> str:
-        import json
-        call_count["n"] += 1
-        prompt_str = str(mensajes).lower()
-        
-        # generar_esquema prompt contains "RANGO OBLIGATORIO" and "capitulos_desarrollo"
-        if "rango obligatorio" in prompt_str or "capitulos_desarrollo" in prompt_str:
-            return json.dumps({
-                "capitulos_desarrollo": [
-                    {"titulo": "Introducción general", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave uno"},
-                    {"titulo": "Marco teórico", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave dos"},
-                    {"titulo": "Análisis y resultados", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave tres"}
-                ]
-            })
-        # generar_preguntas prompt contains "Preguntas de investigación disponibles" or "Máximo 4 preguntas"
-        if "preguntas de investigaci" in prompt_str or "máximo 4 preguntas" in prompt_str or "maximo 4 preguntas" in prompt_str:
-            return json.dumps({
-                "preguntas": [
-                    {"texto": "¿Cómo ha evolucionado X?", "perspectiva": "Perspectiva histórica"},
-                    {"texto": "¿Qué diferencias existen?", "perspectiva": "Perspectiva comparativa"}
-                ]
-            })
-        # generar_perspectivas prompt contains "perspectivas académicas distintas"
-        if "perspectivas académicas" in prompt_str or "perspectivas academicas" in prompt_str:
-            return json.dumps({
-                "perspectivas": [
-                    {"nombre": "Perspectiva histórica", "descripcion": "Análisis de la evolución temporal"},
-                    {"nombre": "Perspectiva comparativa", "descripcion": "Contraste entre casos"},
-                    {"nombre": "Perspectiva normativa", "descripcion": "Análisis del marco legal"}
-                ]
-            })
-        return json.dumps({"resultado": "mock"})
-    
-    with patch("amauta.agentes.storm.call_llm", side_effect=mock_llamar):
-        yield
+
 
 
 class TestGrafoEstructura:
