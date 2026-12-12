@@ -2,23 +2,16 @@ import pytest
 import sqlite3
 import json
 from pathlib import Path
+from unittest.mock import patch
 from amauta.grafo import construir_grafo, cerrar
 from amauta.state import EstadoMonografia
 from langgraph.types import Command
-from amauta.llm.router import set_test_mode
+from amauta.llm.router import llamar as llamar_real
 
 
 @pytest.fixture
 def proyecto_id():
     return "test-grafo-001"
-
-
-@pytest.fixture(autouse=True)
-def test_mode_llm():
-    """Activa modo test para el router LLM (usa mocks en lugar de API real)."""
-    set_test_mode(True)
-    yield
-    set_test_mode(False)
 
 
 @pytest.fixture
@@ -42,6 +35,54 @@ def estado_inicial(proyecto_id):
         perfil="ingenieria",
         requisitos="Requisitos basicos"
     )
+
+
+@pytest.fixture(autouse=True)
+def mock_llm_router():
+    """Mock del router LLM para tests sin red."""
+    def mock_llamar(tarea: str, mensajes: list[dict], proyecto_id: str) -> str:
+        import json
+        prompt_str = str(mensajes).lower()
+        if "perspectivas" in prompt_str:
+            return json.dumps({
+                "perspectivas": [
+                    {"nombre": "Perspectiva histórica", "descripcion": "Análisis de la evolución temporal"},
+                    {"nombre": "Perspectiva comparativa", "descripcion": "Contraste entre casos"},
+                    {"nombre": "Perspectiva normativa", "descripcion": "Análisis del marco legal"}
+                ],
+                "preguntas": [
+                    {"texto": "¿Cómo ha evolucionado X?", "perspectiva": "Perspectiva histórica"},
+                    {"texto": "¿Qué diferencias existen?", "perspectiva": "Perspectiva comparativa"}
+                ],
+                "esquema": {
+                    "capitulos_desarrollo": [
+                        {"titulo": "Introducción general", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave uno"},
+                        {"titulo": "Marco teórico", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave dos"},
+                        {"titulo": "Análisis y resultados", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave tres"}
+                    ]
+                }
+            })
+        if "preguntas" in prompt_str:
+            return json.dumps({
+                "preguntas": [
+                    {"texto": "¿Cómo ha evolucionado X?", "perspectiva": "Perspectiva histórica"},
+                    {"texto": "¿Qué diferencias existen?", "perspectiva": "Perspectiva comparativa"}
+                ]
+            })
+        if "capitulos_desarrollo" in prompt_str or "esquema" in prompt_str:
+            return json.dumps({
+                "esquema": {
+                    "capitulos_desarrollo": [
+                        {"titulo": "Introducción general", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave uno"},
+                        {"titulo": "Marco teórico", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave dos"},
+                        {"titulo": "Análisis y resultados", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave tres"}
+                    ]
+                }
+            })
+        return json.dumps({"resultado": "mock"})
+    
+    with patch("amauta.agentes.storm.call_llm", side_effect=mock_llamar):
+        yield
 
 
 class TestGrafoEstructura:

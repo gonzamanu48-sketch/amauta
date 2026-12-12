@@ -55,16 +55,65 @@ class StormOutput(BaseModel):
 
 def _tiene_contenido_prohibido(texto: str) -> bool:
     import re
-    if re.search(r"10\.\d{4,9}/[-._;()/:A-Z0-9]+", texto, re.IGNORECASE):
+    # Primero, verificar contenido explícitamente prohibido ANTES de limpiar
+    # DOI
+    if re.search(r"\b10\.\d{4,9}/[-._;()/:A-Z0-9]+\b", texto, re.IGNORECASE):
         return True
+    # URL
     if re.search(r"https?://\S+", texto):
         return True
-    if re.search(r"\b\d{1,3}(?:[.,]\d{3})*(?:[.,]\d+)?\b", texto):
-        return True
+    # Citas autor-año: (García, 2020), (García 2020), García, 2020, García et al. (2020), García et al. 2020
     if re.search(r"\(\w+(?:,\s*\w+)*,\s*\d{4}\)", texto):
+        return True
+    if re.search(r"\(\w+(?:\s+et\s+al\.)?\s+\d{4}\)", texto):
+        return True
+    if re.search(r"\b\w+(?:,\s*\w+)*,\s*\d{4}\b", texto):
         return True
     if re.search(r"\b\w+\s+et\s+al\.\s*\(\d{4}\)", texto):
         return True
+    if re.search(r"\b\w+\s+et\s+al\.\s*\d{4}\b", texto):
+        return True
+    # Porcentajes: 45%, 45 %, 45,5% - NO usar \b después de % porque % no es char de palabra
+    if re.search(r"\b\d+(?:[.,]\d+)?\s*%", texto):
+        return True
+    # Cantidades con unidad o escala: "3 millones", "2 mil toneladas", "5 km", "10 m"
+    if re.search(r"\b\d+(?:[.,]\d+)?\s+(?:millones?|mil(?:lones?)?|billones?|km|m|cm|mm|kg|g|t|ha|toneladas?)\b", texto, re.IGNORECASE):
+        return True
+    
+    # Ahora verificar si hay números que NO son patrones permitidos
+    # Primero, vamos a "enmascarar" los patrones permitidos para que no se detecten como prohibidos
+    texto_limpio = texto
+    
+    # Patrones permitidos que pueden contener números:
+    # - Versión X.Y, vX.Y
+    texto_limpio = re.sub(r"\b(?:v|versi[oó]n)\s*\d+(?:\.\d+)?\b", "", texto_limpio, flags=re.IGNORECASE)
+    # Ley XXXXX
+    texto_limpio = re.sub(r"\bley\s+\d{4,5}\b", "", texto_limpio, flags=re.IGNORECASE)
+    # ISO XXXX
+    texto_limpio = re.sub(r"\biso\s+\d{4,5}\b", "", texto_limpio, flags=re.IGNORECASE)
+    # Siglo XX
+    texto_limpio = re.sub(r"\bsiglo\s+[xiv]+\b", "", texto_limpio, flags=re.IGNORECASE)
+    # Año XXXX
+    texto_limpio = re.sub(r"\ba[ñn]o\s+\d{4}\b", "", texto_limpio, flags=re.IGNORECASE)
+    # ISO XXXX
+    texto_limpio = re.sub(r"\biso\s+\d{4,5}\b", "", texto_limpio, flags=re.IGNORECASE)
+    # Ley XXXXX
+    texto_limpio = re.sub(r"\bley\s+\d{4,5}\b", "", texto_limpio, flags=re.IGNORECASE)
+    # Productos con versión: "Minería 4.0", "Python 3.11", etc. (SOLO si es una palabra capitalizada + versión)
+    # Usar lookbehind para asegurarnos que es una palabra capitalizada + versión
+    texto_limpio = re.sub(r"\b[A-ZÁÉÍÓÚÑ]\w*\s+\d+(?:\.\d+)?\b", "", texto_limpio)
+    
+    # Ahora verificar si quedan números prohibidos en el texto limpio
+    # Porcentajes - SIN \b después de %
+    if re.search(r"\b\d+(?:[.,]\d+)?\s*%", texto_limpio):
+        return True
+    # Cantidades con unidad o escala
+    if re.search(r"\b\d+(?:[.,]\d+)?\s+(?:millones?|mil(?:lones?)?|billones?|km|m|cm|mm|kg|g|t|ha|toneladas?)\b", texto_limpio, re.IGNORECASE):
+        return True
+    # Números sueltos
+    if re.search(r"\b\d{1,3}(?:[.,]\d{3})*(?:[.,]\d+)?\b", texto_limpio):
+        return True
+    
     return False
 
 
