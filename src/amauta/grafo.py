@@ -131,6 +131,12 @@ def _nodo_aprobar_fuentes(estado: EstadoMonografia) -> Command[Literal["redactor
     if len(verificadas) < min_fuentes:
         aviso_extra = f"\n\n⚠ ADVERTENCIA: Solo {len(verificadas)} fuentes verificadas de {min_fuentes} mínimas requeridas. El trabajo NO se completará con fuentes dudosas. Puede rechazar para buscar más o aprobar asumiendo la limitación."
     
+    # Info de topes alcanzados
+    busqueda_alcanzada = getattr(estado, "tope_api_alcanzado", False)
+    tope_busqueda = 60
+    tope_verificacion = 60
+    tope_info = f"\n\n📊 Topes API: búsqueda {estado.api_calls_usadas.get('busqueda', 0)}/{tope_busqueda} ({'ALCANZADO' if busqueda_alcanzada else 'OK'}) | verificación {estado.api_calls_usadas.get('verificacion', 0)}/{tope_verificacion}"
+    
     resultado = interrupt({
         "pregunta": "¿Aprueba las fuentes?",
         "estado_actual": {

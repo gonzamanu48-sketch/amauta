@@ -70,6 +70,7 @@ class EstadoMonografia(BaseModel):
     feedback_fuentes: str = ""
     tope_api_alcanzado: bool = False
     no_verificadas: list[dict] = []
+    api_calls_usadas: dict[str, int] = Field(default_factory=lambda: {"busqueda": 0, "verificacion": 0})
 
     secciones: dict[str, SeccionRedactada] = {}
     correcciones: dict[str, int] = {}
