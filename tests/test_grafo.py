@@ -7,6 +7,10 @@ from amauta.state import EstadoMonografia
 from langgraph.types import Command
 
 
+# Usar fixtures de conftest.py explícitamente
+pytestmark = pytest.mark.usefixtures("mock_llm_router", "mock_fuentes")
+
+
 @pytest.fixture
 def proyecto_id():
     return "test-grafo-001"

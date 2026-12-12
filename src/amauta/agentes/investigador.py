@@ -24,7 +24,7 @@ class ConsultasOutput(BaseModel):
     consultas: List[ConsultaInvestigacion] = Field(default_factory=list)
 
 
-def _leer_max_api_calls() -> int:
+def _leer_max_api_calls_busqueda() -> int:
     try:
         ruta = Path("config/modelos.yaml")
         if ruta.exists():
@@ -33,7 +33,22 @@ def _leer_max_api_calls() -> int:
                 data = yaml.safe_load(f)
             for t in data.get("tareas", []):
                 if t.get("nombre") == "investigacion":
-                    return int(t.get("max_api_calls_por_fase", 60))
+                    return int(t.get("max_api_calls_busqueda", 60))
+    except Exception:
+        pass
+    return 60
+
+
+def _leer_max_api_calls_verificacion() -> int:
+    try:
+        ruta = Path("config/modelos.yaml")
+        if ruta.exists():
+            import yaml
+            with open(ruta, "r", encoding="utf-8") as f:
+                data = yaml.safe_load(f)
+            for t in data.get("tareas", []):
+                if t.get("nombre") == "verificacion":
+                    return int(t.get("max_api_calls_verificacion", 60))
     except Exception:
         pass
     return 60
@@ -119,7 +134,7 @@ def _guardar_cache(proyecto_id: str, consulta: str, resultados: List[dict]) -> N
 
 
 def _buscar_en_fuentes(consulta: str, limite: int, proyecto_id: str, api_calls_usadas: Dict[str, int]) -> List[dict]:
-    if api_calls_usadas.get("total", 0) >= _leer_max_api_calls():
+    if api_calls_usadas.get("busqueda", 0) >= _leer_max_api_calls_busqueda():
         return []
 
     resultados_todos = []
@@ -129,45 +144,58 @@ def _buscar_en_fuentes(consulta: str, limite: int, proyecto_id: str, api_calls_u
     ]
 
     for nombre, cliente in clientes:
-        if api_calls_usadas.get("total", 0) >= _leer_max_api_calls():
+        if api_calls_usadas.get("busqueda", 0) >= _leer_max_api_calls_busqueda():
             break
         try:
             cacheados = _cargar_cache(proyecto_id, f"{nombre}:{consulta}")
             if cacheados is not None:
                 resultados_todos.extend(cacheados)
                 api_calls_usadas[nombre] = api_calls_usadas.get(nombre, 0) + 1
-                api_calls_usadas["total"] = api_calls_usadas.get("total", 0) + 1
+                api_calls_usadas["busqueda"] = api_calls_usadas.get("busqueda", 0) + 1
                 continue
 
             resultados = cliente.buscar(consulta, limite)
             _guardar_cache(proyecto_id, f"{nombre}:{consulta}", resultados)
             resultados_todos.extend(resultados)
             api_calls_usadas[nombre] = api_calls_usadas.get(nombre, 0) + 1
-            api_calls_usadas["total"] = api_calls_usadas.get("total", 0) + 1
+            api_calls_usadas["busqueda"] = api_calls_usadas.get("busqueda", 0) + 1
         except Exception:
             pass
         finally:
             cliente.cerrar()
 
-    if len(resultados_todos) < 5 and api_calls_usadas.get("total", 0) < _leer_max_api_calls():
+    if len(resultados_todos) < 5 and api_calls_usadas.get("busqueda", 0) < _leer_max_api_calls_busqueda():
         try:
             cacheados = _cargar_cache(proyecto_id, f"semantic:{consulta}")
             if cacheados is not None:
                 resultados_todos.extend(cacheados)
                 api_calls_usadas["semantic"] = api_calls_usadas.get("semantic", 0) + 1
-                api_calls_usadas["total"] = api_calls_usadas.get("total", 0) + 1
+                api_calls_usadas["busqueda"] = api_calls_usadas.get("busqueda", 0) + 1
             else:
                 cliente_s2 = ClienteSemanticScholar()
                 resultados = cliente_s2.buscar(consulta, limite)
                 _guardar_cache(proyecto_id, f"semantic:{consulta}", resultados)
                 resultados_todos.extend(resultados)
                 api_calls_usadas["semantic"] = api_calls_usadas.get("semantic", 0) + 1
-                api_calls_usadas["total"] = api_calls_usadas.get("total", 0) + 1
+                api_calls_usadas["busqueda"] = api_calls_usadas.get("busqueda", 0) + 1
                 cliente_s2.cerrar()
         except Exception:
             pass
 
     return resultados_todos
+
+
+UMBRAL_DEDUPLICACION_SIN_DOI = 0.9
+MAX_FUENTES_POR_CAPITULO = 5
+
+
+def _similitud_titulo(titulo1: str, titulo2: str) -> float:
+    if not titulo1 or not titulo2:
+        return 0.0
+    n1 = "".join(c for c in titulo1.lower() if c.isalnum() or c.isspace())
+    n2 = "".join(c for c in titulo2.lower() if c.isalnum() or c.isspace())
+    from difflib import SequenceMatcher
+    return SequenceMatcher(None, n1, n2).ratio()
 
 
 def _deduplicar_fuentes(fuentes: List[dict]) -> List[dict]:
@@ -187,14 +215,18 @@ def _deduplicar_fuentes(fuentes: List[dict]) -> List[dict]:
 
     duplicados_titulo: Dict[str, dict] = {}
     for f in sin_doi:
-        titulo_key = (f.get("titulo") or "").lower().strip()
-        if not titulo_key:
+        titulo = f.get("titulo") or ""
+        if not titulo.strip():
             continue
-        if titulo_key not in duplicados_titulo:
-            duplicados_titulo[titulo_key] = f
-            duplicados_titulo[titulo_key]["_apis"] = 1
-        else:
-            duplicados_titulo[titulo_key]["_apis"] = duplicados_titulo[titulo_key].get("_apis", 1) + 1
+        duplicado = False
+        for titulo_key, existente in duplicados_titulo.items():
+            if _similitud_titulo(titulo, titulo_key) >= UMBRAL_DEDUPLICACION_SIN_DOI:
+                existente["_apis"] = existente.get("_apis", 1) + 1
+                duplicado = True
+                break
+        if not duplicado:
+            duplicados_titulo[titulo] = f
+            duplicados_titulo[titulo]["_apis"] = 1
 
     unicas = list(por_doi.values()) + list(duplicados_titulo.values())
     unicas.sort(key=lambda x: (-x.get("_apis", 1), -(x.get("anio") or 0)))
@@ -214,7 +246,7 @@ def ejecutar_investigador(estado: EstadoMonografia) -> Dict[str, Any]:
 
     consultas = _generar_consultas_llm(tema, capitulos, proyecto_id)
 
-    api_calls_usadas: Dict[str, int] = {"total": 0}
+    api_calls_usadas: Dict[str, int] = {"busqueda": 0}
     todas_fuentes: List[dict] = []
 
     for c in consultas:
@@ -226,37 +258,49 @@ def ejecutar_investigador(estado: EstadoMonografia) -> Dict[str, Any]:
                 f["_capitulo_origen"] = c.capitulo
                 f["_consulta_origen"] = consulta
             todas_fuentes.extend(fuentes)
-            if api_calls_usadas.get("total", 0) >= _leer_max_api_calls():
+            if api_calls_usadas.get("busqueda", 0) >= _leer_max_api_calls_busqueda():
                 break
-        if api_calls_usadas.get("total", 0) >= _leer_max_api_calls():
+        if api_calls_usadas.get("busqueda", 0) >= _leer_max_api_calls_busqueda():
             break
 
     fuentes_unicas = _deduplicar_fuentes(todas_fuentes)
 
-    fuentes_candidatas = []
-    fuentes_por_capitulo: Dict[str, List[str]] = {}
-
+    # Agrupar por capítulo y aplicar límite de 5 por capítulo
+    fuentes_por_capitulo_temp: Dict[str, List[dict]] = {}
     for f in fuentes_unicas:
         if not f.get("doi") and not f.get("url"):
             continue
-        clave = f"{_normalizar_doi(f.get('doi')) or hashlib.sha256((f.get('titulo') or '').encode()).hexdigest()[:12]}"
-        fv = FuenteVerificada(
-            clave=clave,
-            doi=_normalizar_doi(f.get("doi")),
-            titulo=f.get("titulo"),
-            autores=f.get("autores"),
-            anio=f.get("anio"),
-            revista=f.get("revista"),
-            url=f.get("url"),
-            estado="no_verificado",
-            nivel_lectura="resumen" if f.get("abstract") else "metadatos",
-        )
-        fuentes_candidatas.append(fv)
         cap_origen = f.get("_capitulo_origen")
         if cap_origen:
-            fuentes_por_capitulo.setdefault(cap_origen, []).append(clave)
+            fuentes_por_capitulo_temp.setdefault(cap_origen, []).append(f)
 
-    tope_alcanzado = api_calls_usadas.get("total", 0) >= _leer_max_api_calls()
+    # Limitar a MAX_FUENTES_POR_CAPITULO por capítulo (ordenados por _apis y año)
+    fuentes_por_capitulo_limitadas: Dict[str, List[dict]] = {}
+    for cap, fuentes in fuentes_por_capitulo_temp.items():
+        fuentes.sort(key=lambda x: (-x.get("_apis", 1), -(x.get("anio") or 0)))
+        fuentes_por_capitulo_limitadas[cap] = fuentes[:MAX_FUENTES_POR_CAPITULO]
+
+    fuentes_candidatas = []
+    fuentes_por_capitulo: Dict[str, List[str]] = {}
+
+    for cap, fuentes in fuentes_por_capitulo_limitadas.items():
+        for f in fuentes:
+            clave = f"{_normalizar_doi(f.get('doi')) or hashlib.sha256((f.get('titulo') or '').encode()).hexdigest()[:12]}"
+            fv = FuenteVerificada(
+                clave=clave,
+                doi=_normalizar_doi(f.get("doi")),
+                titulo=f.get("titulo"),
+                autores=f.get("autores"),
+                anio=f.get("anio"),
+                revista=f.get("revista"),
+                url=f.get("url"),
+                estado="no_verificado",
+                nivel_lectura="resumen" if f.get("abstract") else "metadatos",
+            )
+            fuentes_candidatas.append(fv)
+            fuentes_por_capitulo.setdefault(cap, []).append(clave)
+
+    tope_alcanzado = api_calls_usadas.get("busqueda", 0) >= _leer_max_api_calls_busqueda()
 
     return {
         "fuentes_candidatas": [fc.model_dump() for fc in fuentes_candidatas],

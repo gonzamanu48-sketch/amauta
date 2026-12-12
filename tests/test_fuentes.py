@@ -3,6 +3,9 @@ import httpx
 from unittest.mock import patch, MagicMock
 from amauta.fuentes import ClienteCrossref, ClienteOpenAlex, ClienteSemanticScholar, ErrorFuente
 
+# Usar fixtures de conftest.py explícitamente
+pytestmark = pytest.mark.usefixtures("mock_llm_router", "mock_fuentes")
+
 
 class TestClienteCrossref:
     @pytest.fixture

@@ -13,6 +13,9 @@ from amauta.agentes.investigador import (
     _clave_cache,
 )
 from amauta.agentes.storm import _tiene_contenido_prohibido
+
+# Usar fixtures de conftest.py explícitamente
+pytestmark = pytest.mark.usefixtures("mock_llm_router", "mock_fuentes")
 from amauta.agentes.verificador import verificar_fuentes
 from amauta.state import EstadoMonografia, FuenteVerificada
 from amauta.fuentes.crossref import ClienteCrossref
@@ -67,7 +70,7 @@ class TestDeduplicarFuentes:
         assert "Sin DOI ni URL" in titulos
 
     def test_similaridad_titulo_sin_doi_deduplica(self):
-        """Sin DOI, deduplicación por título con similitud >= 0.85."""
+        """Sin DOI, deduplicación por título con similitud >= 0.9."""
         fuentes = [
             {"titulo": "Analisis de la lixiviacion de cobre", "anio": 2020},
             {"titulo": "Analisis de la lixiviacion de cobre", "anio": 2021},  # idéntico
@@ -79,6 +82,22 @@ class TestDeduplicarFuentes:
         # _apis debe ser 2 para el duplicado
         analisis = next(f for f in unicas if f["titulo"] == "Analisis de la lixiviacion de cobre")
         assert analisis.get("_apis") == 2
+
+    def test_deduplicacion_similitud_09_umbral(self):
+        """Similitud 0.9: títulos muy similares pero no idénticos NO se deduplican."""
+        from amauta.agentes.investigador import _similitud_titulo
+        # Similitud alta pero < 0.9
+        t1 = "Analisis de la lixiviacion de cobre"
+        t2 = "Analisis de la lixiviacion de cobre y otros metales"
+        sim = _similitud_titulo(t1, t2)
+        assert sim < 0.9
+        # No se deduplican porque similitud < 0.9
+        fuentes = [
+            {"titulo": t1, "anio": 2020},
+            {"titulo": t2, "anio": 2021},
+        ]
+        unicas = _deduplicar_fuentes(fuentes)
+        assert len(unicas) == 2  # NO se deduplican
 
 
 class TestOpenAlexAbstractReconstruido:
@@ -127,20 +146,37 @@ class TestSemanticScholar429:
 
 class TestTopeLlamadasDetieneYConserva:
     def test_tope_llamadas_detiene_y_conserva(self):
-        """Al llegar al tope max_api_calls_por_fase, se detiene y conserva lo hallado."""
-        from amauta.agentes.investigador import _leer_max_api_calls
+        """Al llegar al tope max_api_calls_busqueda, se detiene y conserva lo hallado."""
+        from amauta.agentes.investigador import _leer_max_api_calls_busqueda
         
-        max_calls = _leer_max_api_calls()
+        max_calls = _leer_max_api_calls_busqueda()
         assert max_calls == 60  # Valor por defecto en config/modelos.yaml
         
         # Simular contador llegando al tope
-        api_calls = {"total": 60}
-        assert api_calls.get("total", 0) >= max_calls
+        api_calls = {"busqueda": 60}
+        assert api_calls.get("busqueda", 0) >= max_calls
         
-        # Cuando se llega al tope, _buscar_en_fuentes devuelve lista vacía
+        # Cuando se llega al tope (>=), _buscar_en_fuentes devuelve lista vacía
         with patch("amauta.agentes.investigador._cargar_cache", return_value=None):
             with patch("amauta.fuentes.crossref.ClienteCrossref.buscar", return_value=[{"doi": "10.1000/test"}]):
-                resultados = _buscar_en_fuentes("test", 5, "proj-test", {"total": 60})
+                resultados = _buscar_en_fuentes("test", 5, "proj-test", {"busqueda": 60})
+                assert resultados == []
+
+    def test_tope_exacto_60_es_alcanzado(self):
+        """60 llamadas = tope alcanzado (>= 60)."""
+        from amauta.agentes.investigador import _buscar_en_fuentes
+        with patch("amauta.agentes.investigador._cargar_cache", return_value=None):
+            with patch("amauta.fuentes.crossref.ClienteCrossref.buscar", return_value=[{"doi": "10.1000/test"}]):
+                # 59 -> no alcanzado
+                resultados = _buscar_en_fuentes("test", 5, "proj-test", {"busqueda": 59})
+                assert resultados == [{"doi": "10.1000/test"}]
+                
+                # 60 -> alcanzado (>=)
+                resultados = _buscar_en_fuentes("test", 5, "proj-test", {"busqueda": 60})
+                assert resultados == []
+                
+                # 61 -> alcanzado
+                resultados = _buscar_en_fuentes("test", 5, "proj-test", {"busqueda": 61})
                 assert resultados == []
 
 
@@ -286,21 +322,48 @@ class TestInvestigadorMaxConsultas:
 
 class TestMaxCandidatasPorCapitulo:
     def test_maximo_5_candidatas_por_capitulo(self):
-        """Máximo 5 candidatas por capítulo tras deduplicación."""
-        from amauta.agentes.investigador import _deduplicar_fuentes
+        """Máximo 5 candidatas por capítulo tras deduplicación y límite."""
+        from amauta.agentes.investigador import ejecutar_investigador
+        from amauta.state import EstadoMonografia
         
-        # Crear 10 fuentes con mismo capítulo
-        fuentes = [
-            {"doi": f"10.1000/{i}", "titulo": f"Art {i}", "anio": 2020, "_capitulo_origen": "Cap 1"}
-            for i in range(10)
-        ]
-        unicas = _deduplicar_fuentes(fuentes)
-        # Todas únicas por DOI, pero el límite de 5 por capítulo se aplica en ejecutar_investigador
-        # Aquí solo verificamos que la deduplicación funciona
-        assert len(unicas) == 10
+        estado = EstadoMonografia(
+            proyecto_id="test-max5-001",
+            tema="Test",
+            universidad="UNA",
+            perfil="una-puno-base",
+            requisitos="Req",
+            texto_anonimizado="[ANON] Test",
+            esquema_aprobado=True,
+            esquema={"capitulos_desarrollo": [{"titulo": "Cap 1", "subpuntos": [], "pregunta_clave": "P1"}]},
+            perfil_institucional={"min_fuentes": 1},
+        )
         
-        # Verificar que _deduplicar_fuentes no aplica límite (ese lo hace ejecutar_investigador)
-        assert all("_apis" in f for f in unicas)
+        with patch("amauta.agentes.investigador.call_llm") as mock_llm:
+            mock_llm.return_value = json.dumps({
+                "consultas": [{"capitulo": "Cap 1", "consulta_es": "t", "consulta_en": "t", "consulta_libre": "t"}]
+            })
+            with patch("amauta.agentes.investigador.ClienteCrossref") as mock_cr, \
+                 patch("amauta.agentes.investigador.ClienteOpenAlex") as mock_oa, \
+                 patch("amauta.agentes.investigador.ClienteSemanticScholar") as mock_s2:
+                
+                # Cada API devuelve 5 resultados -> 10 totales por consulta
+                # 3 consultas -> 30 resultados, pero max 5 por capítulo
+                mock_cr.return_value.buscar.return_value = [
+                    {"doi": f"10.1000/{i}", "titulo": f"Art {i}", "anio": 2020, "autores": [], "revista": "Rev", "url": "https://ex.com"}
+                    for i in range(5)
+                ]
+                mock_cr.return_value.cerrar.return_value = None
+                mock_oa.return_value.buscar.return_value = [
+                    {"doi": f"10.1000/{i+5}", "titulo": f"Art {i+5}", "anio": 2020, "autores": [], "revista": "Rev", "url": "https://ex.com"}
+                    for i in range(5)
+                ]
+                mock_oa.return_value.cerrar.return_value = None
+                mock_s2.return_value.buscar.return_value = []
+                mock_s2.return_value.cerrar.return_value = None
+                
+                resultado = ejecutar_investigador(estado)
+                # Debe haber máximo 5 candidatas para el capítulo
+                assert len(resultado["fuentes_por_capitulo"].get("Cap 1", [])) <= 5
 
 
 class TestNivelLectura:

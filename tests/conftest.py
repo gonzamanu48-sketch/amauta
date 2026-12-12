@@ -21,7 +21,6 @@ def _blocked_connect(self, address):
     if host in ("127.0.0.1", "::1", "localhost"):
         return _original_connect(self, address)
     # Permitir si el test tiene la marca @pytest.mark.red
-    # Verificar mediante request.config si está disponible
     if getattr(sys, "_pytest_red_allowed", False):
         return _original_connect(self, address)
     raise RuntimeError(
@@ -45,56 +44,7 @@ def _block_network(request):
 
 
 # ============================================================
-# Fixtures de mocking para tests sin red
-# ============================================================
-@pytest.fixture(autouse=True)
-def mock_llm_router():
-    """Mock del router LLM para tests sin red."""
-    def mock_llamar(tarea: str, mensajes: list[dict], proyecto_id: str) -> str:
-        import json
-        prompt_str = str(mensajes).lower()
-        
-        if "rango obligatorio" in prompt_str or "capitulos_desarrollo" in prompt_str:
-            return json.dumps({
-                "capitulos_desarrollo": [
-                    {"titulo": "Introducción general", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave uno"},
-                    {"titulo": "Marco teórico", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave dos"},
-                    {"titulo": "Análisis y resultados", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave tres"}
-                ]
-            })
-        if "preguntas de investigaci" in prompt_str or "máximo 4 preguntas" in prompt_str or "maximo 4 preguntas" in prompt_str:
-            return json.dumps({
-                "preguntas": [
-                    {"texto": "¿Cómo ha evolucionado X?", "perspectiva": "Perspectiva histórica"},
-                    {"texto": "¿Qué diferencias existen?", "perspectiva": "Perspectiva comparativa"}
-                ]
-            })
-        if "perspectivas académicas" in prompt_str or "perspectivas academicas" in prompt_str:
-            return json.dumps({
-                "perspectivas": [
-                    {"nombre": "Perspectiva histórica", "descripcion": "Análisis de la evolución temporal"},
-                    {"nombre": "Perspectiva comparativa", "descripcion": "Contraste entre casos"},
-                    {"nombre": "Perspectiva normativa", "descripcion": "Análisis del marco legal"}
-                ]
-            })
-        if "consultas de b" in prompt_str or "consultas de investigaci" in prompt_str:
-            return json.dumps({
-                "consultas": [
-                    {"capitulo": "Introducción general", "consulta_es": "búsqueda en español", "consulta_en": "search in English", "consulta_libre": "tercera consulta"},
-                    {"capitulo": "Marco teórico", "consulta_es": "búsqueda en español 2", "consulta_en": "search in English 2", "consulta_libre": "tercera consulta 2"},
-                    {"capitulo": "Análisis y resultados", "consulta_es": "búsqueda en español 3", "consulta_en": "search in English 3", "consulta_libre": "tercera consulta 3"}
-                ]
-            })
-        return json.dumps({"resultado": "mock"})
-    
-    with patch("amauta.llm.router.llamar", side_effect=mock_llamar):
-        with patch("amauta.agentes.storm.call_llm", side_effect=mock_llamar):
-            with patch("amauta.agentes.investigador.call_llm", side_effect=mock_llamar):
-                yield
-
-
-# ============================================================
-# Mocks de clientes de fuentes (sin red)
+# Mocks de clientes de fuentes (sin red) - NO autouse, usar explícitamente
 # ============================================================
 class MockClienteCrossref:
     def __init__(self, *args, **kwargs):
@@ -142,7 +92,7 @@ class MockClienteSemanticScholar:
         pass
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def mock_fuentes():
     """Parchea los clientes de fuentes para que no hagan llamadas reales."""
     with patch("amauta.fuentes.crossref.ClienteCrossref", MockClienteCrossref), \
@@ -155,6 +105,55 @@ def mock_fuentes():
          patch("amauta.agentes.verificador.ClienteOpenAlex", MockClienteOpenAlex), \
          patch("amauta.agentes.verificador.ClienteSemanticScholar", MockClienteSemanticScholar):
         yield
+
+
+# ============================================================
+# Fixtures de mocking para tests sin red - NO autouse
+# ============================================================
+@pytest.fixture
+def mock_llm_router():
+    """Mock del router LLM para tests sin red."""
+    def mock_llamar(tarea: str, mensajes: list[dict], proyecto_id: str) -> str:
+        import json
+        prompt_str = str(mensajes).lower()
+        
+        if "rango obligatorio" in prompt_str or "capitulos_desarrollo" in prompt_str:
+            return json.dumps({
+                "capitulos_desarrollo": [
+                    {"titulo": "Introducción general", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave uno"},
+                    {"titulo": "Marco teórico", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave dos"},
+                    {"titulo": "Análisis y resultados", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave tres"}
+                ]
+            })
+        if "preguntas de investigaci" in prompt_str or "máximo 4 preguntas" in prompt_str or "maximo 4 preguntas" in prompt_str:
+            return json.dumps({
+                "preguntas": [
+                    {"texto": "¿Cómo ha evolucionado X?", "perspectiva": "Perspectiva histórica"},
+                    {"texto": "¿Qué diferencias existen?", "perspectiva": "Perspectiva comparativa"}
+                ]
+            })
+        if "perspectivas académicas" in prompt_str or "perspectivas academicas" in prompt_str:
+            return json.dumps({
+                "perspectivas": [
+                    {"nombre": "Perspectiva histórica", "descripcion": "Análisis de la evolución temporal"},
+                    {"nombre": "Perspectiva comparativa", "descripcion": "Contraste entre casos"},
+                    {"nombre": "Perspectiva normativa", "descripcion": "Análisis del marco legal"}
+                ]
+            })
+        if "consultas de b" in prompt_str or "consultas de investigaci" in prompt_str:
+            return json.dumps({
+                "consultas": [
+                    {"capitulo": "Introducción general", "consulta_es": "búsqueda en español", "consulta_en": "search in English", "consulta_libre": "tercera consulta"},
+                    {"capitulo": "Marco teórico", "consulta_es": "búsqueda en español 2", "consulta_en": "search in English 2", "consulta_libre": "tercera consulta 2"},
+                    {"capitulo": "Análisis y resultados", "consulta_es": "búsqueda en español 3", "consulta_en": "search in English 3", "consulta_libre": "tercera consulta 3"}
+                ]
+            })
+        return json.dumps({"resultado": "mock"})
+    
+    with patch("amauta.llm.router.llamar", side_effect=mock_llamar):
+        with patch("amauta.agentes.storm.call_llm", side_effect=mock_llamar):
+            with patch("amauta.agentes.investigador.call_llm", side_effect=mock_llamar):
+                yield
 
 
 # ============================================================

@@ -45,3 +45,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/amauta"]
+
+[tool.pytest.ini_options]
+addopts = "-m \"not red\""
+markers = [
+    "red: test que requiere conexión de red real",
+]

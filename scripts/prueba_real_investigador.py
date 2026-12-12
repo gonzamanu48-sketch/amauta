@@ -166,7 +166,8 @@ def main():
         print("\n--- Fuentes NO VERIFICADAS ---")
         for nv in no_verificadas:
             if nv:
-                print(f"  - {nv.get('clave', 'N/A')}: {nv.get('motivo', 'N/A')} - {nv.get('titulo', 'Sin título')[:80]}")
+                titulo = nv.get('titulo') or 'Sin título'
+                print(f"  - {nv.get('clave', 'N/A')}: {nv.get('motivo', 'N/A')} - {titulo[:80]}")
     
     # Resumen
     total_llamadas = sum(api_calls.values()) if isinstance(api_calls, dict) else 0
