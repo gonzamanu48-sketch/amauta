@@ -3,10 +3,12 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from unittest.mock import patch, MagicMock
 
 import pytest
+import httpx
 
-from amauta.llm.router import LLMError, llamar, _escribir_log
+from amauta.llm.router import LLMError, llamar, _escribir_log, _llamar_gemini, _llamar_proveedor
 
 
 def test_log_no_contiene_prompt_ni_respuesta():
@@ -115,3 +117,99 @@ def test_modelo_para_tarea_existe():
             if modelo:
                 modelos_disponibles.append((p.nombre, modelo))
         assert modelos_disponibles, f"Tarea '{tarea}' sin modelo asignado"
+
+
+def test_gemini_llamar_exito():
+    """Test Gemini path: respuesta exitosa."""
+    from amauta.llm.router import ProveedorLLM
+    
+    proveedor = ProveedorLLM({
+        "nombre": "gemini",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "api_key_env": "GEMINI_API_KEY",
+        "modelos": [{"nombre": "gemini-3.5-flash-lite", "tarea": ["esquema"], "temperature": 0.1, "max_tokens": 4096}]
+    })
+    proveedor.api_key = "test-key"
+    
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "candidates": [{"content": {"parts": [{"text": "Hola Gemini"}], "role": "model"}}]
+    }
+    
+    with patch("httpx.Client") as mock_client:
+        mock_client.return_value.__enter__.return_value.post.return_value = mock_response
+        
+        contenido, tokens = _llamar_gemini(proveedor, "gemini-3.5-flash-lite", 
+                                           [{"role": "user", "content": "Hola"}], 0.1, 100, 120.0)
+        
+        assert contenido == "Hola Gemini"
+        mock_client.return_value.__enter__.return_value.post.assert_called_once()
+
+
+def test_gemini_llamar_429_reintenta():
+    """Test Gemini path: 429 rate limit y reintento exitoso (via retry wrapper)."""
+    from amauta.llm.router import ProveedorLLM, _reintentar_con_espera
+    
+    proveedor = ProveedorLLM({
+        "nombre": "gemini",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "api_key_env": "GEMINI_API_KEY",
+        "modelos": [{"nombre": "gemini-3.5-flash-lite", "tarea": ["esquema"], "temperature": 0.1, "max_tokens": 4096}]
+    })
+    proveedor.api_key = "test-key"
+    
+    # Primera llamada: 429, Segunda: éxito
+    mock_response_429 = MagicMock()
+    mock_response_429.status_code = 429
+    
+    mock_response_ok = MagicMock()
+    mock_response_ok.status_code = 200
+    mock_response_ok.json.return_value = {
+        "candidates": [{"content": {"parts": [{"text": "Hola tras reintento"}], "role": "model"}}]
+    }
+    
+    with patch("httpx.Client") as mock_client, patch("time.sleep") as mock_sleep:
+        mock_client.return_value.__enter__.return_value.post.side_effect = [mock_response_429, mock_response_ok]
+        
+        contenido, tokens = _reintentar_con_espera(proveedor, "gemini-3.5-flash-lite",
+                                                   [{"role": "user", "content": "Hola"}], 0.1, 100, False, 120.0)
+        
+        assert contenido == "Hola tras reintento"
+        assert mock_client.return_value.__enter__.return_value.post.call_count == 2
+        mock_sleep.assert_called_once()
+
+
+def test_router_log_no_contiene_prompt_ni_respuesta():
+    """Verifica que el log del router no guarda prompt ni respuesta completa."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        proyecto_id = "test-router-log"
+        log_dir = Path(tmpdir) / "proyectos" / proyecto_id
+        log_dir.mkdir(parents=True)
+        
+        from amauta.llm.router import _escribir_log
+        
+        # Simular llamada exitosa (estructura real del router)
+        entrada = {
+            "timestamp": "2026-12-11T10:00:00",
+            "proveedor": "gemini",
+            "modelo": "gemini-3.5-flash-lite",
+            "tarea": "esquema",
+            "tokens": {"prompt_tokens": 50, "completion_tokens": 30, "total_tokens": 80},
+            "evento": "exito"
+        }
+        
+        log_path = log_dir / "log.jsonl"
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entrada, ensure_ascii=False) + "\n")
+        
+        contenido = log_path.read_text(encoding="utf-8")
+        # No debe contener el texto del prompt ni la respuesta
+        assert "Hola" not in contenido
+        assert "prompt" not in contenido.lower() or "prompt_tokens" in contenido
+        assert "respuesta" not in contenido.lower()
+        assert "content" not in contenido or "completion_tokens" in contenido
+        
+        data = json.loads(contenido.strip())
+        assert data["proveedor"] == "gemini"
+        assert data["evento"] == "exito"

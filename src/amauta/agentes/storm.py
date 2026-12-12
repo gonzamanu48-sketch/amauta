@@ -30,16 +30,14 @@ class CapituloDesarrollo(BaseModel):
     pregunta_clave: str = Field(..., min_length=1)
 
 
-class EsquemaOutput(BaseModel):
-    model_config = {"extra": "forbid"}
-    capitulos_desarrollo: list[CapituloDesarrollo] = Field(..., min_length=1)
-
-
-class StormOutput(BaseModel):
-    model_config = {"extra": "forbid"}
+class PerspectivasOutput(BaseModel):
+    model_config = {"extra": "ignore"}
     perspectivas: list[Perspectiva] = Field(..., min_length=3, max_length=4)
+
+
+class PreguntasOutput(BaseModel):
+    model_config = {"extra": "ignore"}
     preguntas: list[Pregunta] = Field(default_factory=list)
-    esquema: EsquemaOutput
 
     @field_validator("preguntas")
     @classmethod
@@ -51,6 +49,18 @@ class StormOutput(BaseModel):
                 raise ValueError(f"Pregunta duplicada: {p.texto}")
             vistos.add(key)
         return v
+
+
+class EsquemaOutput(BaseModel):
+    model_config = {"extra": "ignore"}
+    capitulos_desarrollo: list[CapituloDesarrollo] = Field(..., min_length=1)
+
+
+class StormOutput(BaseModel):
+    model_config = {"extra": "forbid"}
+    perspectivas: list[Perspectiva] = Field(..., min_length=3, max_length=4)
+    preguntas: list[Pregunta] = Field(default_factory=list)
+    esquema: EsquemaOutput
 
 
 def _tiene_contenido_prohibido(texto: str) -> bool:
@@ -142,10 +152,10 @@ def _leer_limites_esquema() -> tuple[int, int]:
     return 3, 2
 
 
-def _llamar_modelo(prompt: str, modelo: type[BaseModel], tarea: str = "esquema") -> BaseModel:
+def _llamar_modelo(prompt: str, modelo: type[BaseModel], tarea: str = "esquema", proyecto_id: str = "storm") -> BaseModel:
     max_llamadas, max_intentos = _leer_limites_esquema()
     for intento in range(max_intentos):
-        respuesta = call_llm(tarea, [{"role": "user", "content": prompt}], "storm")
+        respuesta = call_llm(tarea, [{"role": "user", "content": prompt}], proyecto_id)
         try:
             return _validar_json_schema(respuesta, modelo)
         except ValueError as e:
@@ -155,25 +165,26 @@ def _llamar_modelo(prompt: str, modelo: type[BaseModel], tarea: str = "esquema")
     raise ValueError("No debería llegar aquí")
 
 
-def generar_perspectivas(tema: str, perfil: PerfilInstitucional) -> list[Perspectiva]:
+def generar_perspectivas(tema: str, perfil: PerfilInstitucional, proyecto_id: str = "storm") -> list[Perspectiva]:
     prompt = f"""Genera 3 a 4 perspectivas académicas distintas para una monografía sobre: "{tema}".
 Cada perspectiva debe tener un nombre corto y una descripción de 1-2 frases.
 Deben ser enfoques metodológicos/teóricos DIFERENTES (no variaciones del mismo).
 Ejemplos: histórica, comparativa, cuantitativa, cualitativa, normativa, casos de estudio, etc.
 
-Responde SOLO con JSON válido:
+Responde SOLO con JSON válido que contenga EXCLUSIVAMENTE el campo "perspectivas":
 {{
   "perspectivas": [
     {{"nombre": "Perspectiva histórica", "descripcion": "Análisis de la evolución temporal..."}},
     {{"nombre": "Perspectiva comparativa", "descripcion": "Contraste entre casos/regiones..."}},
     {{"nombre": "Perspectiva normativa", "descripcion": "Análisis del marco legal..."}}
   ]
-}}"""
-    resultado = _llamar_modelo(prompt, StormOutput, "esquema")
+}}
+NO incluyas campos "preguntas" ni "esquema"."""
+    resultado = _llamar_modelo(prompt, PerspectivasOutput, "esquema", proyecto_id)
     return resultado.perspectivas
 
 
-def generar_preguntas(tema: str, perspectivas: list[Perspectiva], perfil: PerfilInstitucional) -> list[Pregunta]:
+def generar_preguntas(tema: str, perspectivas: list[Perspectiva], perfil: PerfilInstitucional, proyecto_id: str = "storm") -> list[Pregunta]:
     perspectivas_str = "\n".join([f"- {p.nombre}: {p.descripcion}" for p in perspectivas])
     prompt = f"""Genera preguntas de investigación para una monografía sobre: "{tema}".
 Perspectivas disponibles:
@@ -183,14 +194,15 @@ Máximo 4 preguntas POR perspectiva (total 9-16).
 Cada pregunta debe ser específica, investigable y asignada a UNA perspectiva.
 NO dupliques preguntas ni las hagas genéricas.
 
-Responde SOLO con JSON válido:
+Responde SOLO con JSON válido que contenga EXCLUSIVAMENTE el campo "preguntas":
 {{
   "preguntas": [
     {{"texto": "¿Cómo ha evolucionado X en el periodo Y?", "perspectiva": "Perspectiva histórica"}},
     {{"texto": "¿Qué diferencias existen entre A y B en Z?", "perspectiva": "Perspectiva comparativa"}}
   ]
-}}"""
-    resultado = _llamar_modelo(prompt, StormOutput, "esquema")
+}}
+NO incluyas campos "perspectivas" ni "esquema"."""
+    resultado = _llamar_modelo(prompt, PreguntasOutput, "esquema", proyecto_id)
     return resultado.preguntas
 
 
@@ -214,7 +226,7 @@ def _validar_rango_esquema(esquema: EsquemaOutput, min_caps: int, max_caps: int)
     return min_caps <= n <= max_caps
 
 
-def generar_esquema(tema: str, preguntas: list[Pregunta], perfil: PerfilInstitucional) -> EsquemaOutput:
+def generar_esquema(tema: str, preguntas: list[Pregunta], perfil: PerfilInstitucional, proyecto_id: str = "storm") -> EsquemaOutput:
     min_caps, max_caps = _calcular_rango_capitulos(perfil)
     preguntas_str = "\n".join([f"- ({p.perspectiva}) {p.texto}" for p in preguntas])
     prompt = f"""Genera el ESQUEMA DE CAPÍTULOS DE DESARROLLO para una monografía sobre: "{tema}".
@@ -231,23 +243,31 @@ REGLAS ESTRICTAS:
 
 Responde SOLO con JSON válido:
 {{
-  "esquema": {{
-    "capitulos_desarrollo": [
-      {{"titulo": "Título del capítulo 1", "subpuntos": ["Subpunto 1", "Subpunto 2"], "pregunta_clave": "Pregunta asociada"}},
-      {{"titulo": "Título del capítulo 2", "subpuntos": ["Subpunto 1", "Subpunto 3"], "pregunta_clave": "Pregunta asociada"}}
-    ]
-  }}
+  "capitulos_desarrollo": [
+    {{"titulo": "Título del capítulo 1", "subpuntos": ["Subpunto 1", "Subpunto 2"], "pregunta_clave": "Pregunta asociada"}},
+    {{"titulo": "Título del capítulo 2", "subpuntos": ["Subpunto 1", "Subpunto 3"], "pregunta_clave": "Pregunta asociada"}}
+  ]
 }}"""
-    for intento in range(2):
-        resultado = _llamar_modelo(prompt, StormOutput, "esquema")
-        if _validar_rango_esquema(resultado.esquema, min_caps, max_caps):
-            for cap in resultado.esquema.capitulos_desarrollo:
-                for campo in [cap.titulo] + cap.subpuntos + [cap.pregunta_clave]:
-                    if _tiene_contenido_prohibido(campo):
-                        raise ValueError(f"Contenido prohibido detectado: {campo[:100]}")
-            return resultado.esquema
-        prompt = f"{prompt}\n\nEl esquema tenía {len(resultado.esquema.capitulos_desarrollo)} capítulos; debe tener {min_caps}-{max_caps}. Reintenta."
-    raise ValueError(f"Esquema fuera de rango tras 2 intentos ({min_caps}-{max_caps} capítulos requeridos)")
+    for intento in range(3):
+        resultado = _llamar_modelo(prompt, EsquemaOutput, "esquema", proyecto_id)
+        if not _validar_rango_esquema(resultado, min_caps, max_caps):
+            prompt = f"{prompt}\n\nEl esquema tenía {len(resultado.capitulos_desarrollo)} capítulos; debe tener {min_caps}-{max_caps}. Reintenta."
+            continue
+        
+        hay_prohibido = False
+        for cap in resultado.capitulos_desarrollo:
+            for campo in [cap.titulo] + cap.subpuntos:
+                if _tiene_contenido_prohibido(campo):
+                    hay_prohibido = True
+                    prompt = f"{prompt}\n\nSe detectó contenido prohibido (cifras, unidades, DOIs, URLs, citas) en: '{campo[:100]}'. Genera SOLO títulos y subpuntos descriptivos SIN números, porcentajes, unidades, fechas, DOIs, URLs ni citas. Reintenta."
+                    break
+            if hay_prohibido:
+                break
+        
+        if not hay_prohibido:
+            return resultado
+    
+    raise ValueError(f"Esquema inválido tras 3 intentos (rango {min_caps}-{max_caps} capítulos, sin contenido prohibido)")
 
 
 def _perfil_desde_estado(estado: EstadoMonografia) -> PerfilInstitucional:
@@ -274,9 +294,10 @@ def _perfil_desde_estado(estado: EstadoMonografia) -> PerfilInstitucional:
 def ejecutar_storm(estado: EstadoMonografia) -> dict:
     texto_tema = estado.texto_anonimizado or estado.tema
     perfil = _perfil_desde_estado(estado)
-    perspectivas = generar_perspectivas(texto_tema, perfil)
-    preguntas = generar_preguntas(texto_tema, perspectivas, perfil)
-    esquema = generar_esquema(texto_tema, preguntas, perfil)
+    proyecto_id = estado.proyecto_id
+    perspectivas = generar_perspectivas(texto_tema, perfil, proyecto_id)
+    preguntas = generar_preguntas(texto_tema, perspectivas, perfil, proyecto_id)
+    esquema = generar_esquema(texto_tema, preguntas, perfil, proyecto_id)
     return {
         "perspectivas": [p.model_dump() for p in perspectivas],
         "preguntas": [p.model_dump() for p in preguntas],

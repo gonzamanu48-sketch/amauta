@@ -197,64 +197,44 @@ class TestGenerarEsquema:
         ]
         with patch("amauta.agentes.storm._llamar_modelo") as mock_llamar:
             from amauta.agentes.storm import EsquemaOutput, CapituloDesarrollo
-            mock_llamar.return_value = StormOutput(
-                perspectivas=[
-                    Perspectiva(nombre="Histórica", descripcion="Evolución temporal"),
-                    Perspectiva(nombre="Comparativa", descripcion="Contraste de casos"),
-                    Perspectiva(nombre="Normativa", descripcion="Marco legal"),
-                ],
-                preguntas=[],
-                esquema=EsquemaOutput(
-                    capitulos_desarrollo=[
-                        CapituloDesarrollo(titulo="Capítulo 1", subpuntos=["Sub 1"], pregunta_clave="P1"),
-                        CapituloDesarrollo(titulo="Capítulo 2", subpuntos=["Sub 1"], pregunta_clave="P2"),
-                        CapituloDesarrollo(titulo="Capítulo 3", subpuntos=["Sub 1"], pregunta_clave="P3"),
-                    ]
-                ),
+            mock_llamar.return_value = EsquemaOutput(
+                capitulos_desarrollo=[
+                    CapituloDesarrollo(titulo="Capítulo 1", subpuntos=["Sub 1"], pregunta_clave="P1"),
+                    CapituloDesarrollo(titulo="Capítulo 2", subpuntos=["Sub 1"], pregunta_clave="P2"),
+                    CapituloDesarrollo(titulo="Capítulo 3", subpuntos=["Sub 1"], pregunta_clave="P3"),
+                ]
             )
             esquema = generar_esquema("Tema test", preguntas, _perfil_base())
             assert len(esquema.capitulos_desarrollo) >= 2  # mínimo según perfil
 
     def test_esquema_fuera_del_rango_reintento_y_error(self):
-        """Si el esquema está fuera del rango, se reintenta una vez y luego error claro."""
+        """Si el esquema está fuera del rango, se reintenta hasta 3 veces y luego error claro."""
         perfil = _perfil_base()
         preguntas = [
             Pregunta(texto="P1", perspectiva="Histórica"),
             Pregunta(texto="P2", perspectiva="Comparativa"),
         ]
         with patch("amauta.agentes.storm._llamar_modelo") as mock_llamar:
-            from amauta.agentes.storm import EsquemaOutput, CapituloDesarrollo, Perspectiva
-            # Primer intento: 1 capítulo (fuera de rango)
+            from amauta.agentes.storm import EsquemaOutput, CapituloDesarrollo
+            # Tres intentos, todos fuera de rango
             mock_llamar.side_effect = [
-                StormOutput(
-                    perspectivas=[
-                        Perspectiva(nombre="A", descripcion="B"),
-                        Perspectiva(nombre="C", descripcion="D"),
-                        Perspectiva(nombre="E", descripcion="F"),
-                    ],
-                    preguntas=[],
-                    esquema=EsquemaOutput(
-                        capitulos_desarrollo=[
-                            CapituloDesarrollo(titulo="Cap 1", subpuntos=[], pregunta_clave="P1")
-                        ]
-                    ),
+                EsquemaOutput(
+                    capitulos_desarrollo=[
+                        CapituloDesarrollo(titulo="Cap 1", subpuntos=[], pregunta_clave="P1")
+                    ]
                 ),
-                # Segundo intento: sigue fuera de rango
-                StormOutput(
-                    perspectivas=[
-                        Perspectiva(nombre="A", descripcion="B"),
-                        Perspectiva(nombre="C", descripcion="D"),
-                        Perspectiva(nombre="E", descripcion="F"),
-                    ],
-                    preguntas=[],
-                    esquema=EsquemaOutput(
-                        capitulos_desarrollo=[
-                            CapituloDesarrollo(titulo="Cap 1", subpuntos=[], pregunta_clave="P1")
-                        ]
-                    ),
+                EsquemaOutput(
+                    capitulos_desarrollo=[
+                        CapituloDesarrollo(titulo="Cap 1", subpuntos=[], pregunta_clave="P1")
+                    ]
+                ),
+                EsquemaOutput(
+                    capitulos_desarrollo=[
+                        CapituloDesarrollo(titulo="Cap 1", subpuntos=[], pregunta_clave="P1")
+                    ]
                 ),
             ]
-            with pytest.raises(ValueError, match="fuera de rango"):
+            with pytest.raises(ValueError, match="inv.lido"):
                 generar_esquema("Tema test", [
                     Pregunta(texto="P1", perspectiva="Histórica"),
                     Pregunta(texto="P2", perspectiva="Comparativa"),

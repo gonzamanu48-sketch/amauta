@@ -40,44 +40,38 @@ def estado_inicial(proyecto_id):
 @pytest.fixture(autouse=True)
 def mock_llm_router():
     """Mock del router LLM para tests sin red."""
+    call_count = {"n": 0}
+    
     def mock_llamar(tarea: str, mensajes: list[dict], proyecto_id: str) -> str:
         import json
+        call_count["n"] += 1
         prompt_str = str(mensajes).lower()
-        if "perspectivas" in prompt_str:
+        
+        # generar_esquema prompt contains "RANGO OBLIGATORIO" and "capitulos_desarrollo"
+        if "rango obligatorio" in prompt_str or "capitulos_desarrollo" in prompt_str:
             return json.dumps({
-                "perspectivas": [
-                    {"nombre": "Perspectiva histórica", "descripcion": "Análisis de la evolución temporal"},
-                    {"nombre": "Perspectiva comparativa", "descripcion": "Contraste entre casos"},
-                    {"nombre": "Perspectiva normativa", "descripcion": "Análisis del marco legal"}
-                ],
-                "preguntas": [
-                    {"texto": "¿Cómo ha evolucionado X?", "perspectiva": "Perspectiva histórica"},
-                    {"texto": "¿Qué diferencias existen?", "perspectiva": "Perspectiva comparativa"}
-                ],
-                "esquema": {
-                    "capitulos_desarrollo": [
-                        {"titulo": "Introducción general", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave uno"},
-                        {"titulo": "Marco teórico", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave dos"},
-                        {"titulo": "Análisis y resultados", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave tres"}
-                    ]
-                }
+                "capitulos_desarrollo": [
+                    {"titulo": "Introducción general", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave uno"},
+                    {"titulo": "Marco teórico", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave dos"},
+                    {"titulo": "Análisis y resultados", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave tres"}
+                ]
             })
-        if "preguntas" in prompt_str:
+        # generar_preguntas prompt contains "Preguntas de investigación disponibles" or "Máximo 4 preguntas"
+        if "preguntas de investigaci" in prompt_str or "máximo 4 preguntas" in prompt_str or "maximo 4 preguntas" in prompt_str:
             return json.dumps({
                 "preguntas": [
                     {"texto": "¿Cómo ha evolucionado X?", "perspectiva": "Perspectiva histórica"},
                     {"texto": "¿Qué diferencias existen?", "perspectiva": "Perspectiva comparativa"}
                 ]
             })
-        if "capitulos_desarrollo" in prompt_str or "esquema" in prompt_str:
+        # generar_perspectivas prompt contains "perspectivas académicas distintas"
+        if "perspectivas académicas" in prompt_str or "perspectivas academicas" in prompt_str:
             return json.dumps({
-                "esquema": {
-                    "capitulos_desarrollo": [
-                        {"titulo": "Introducción general", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave uno"},
-                        {"titulo": "Marco teórico", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave dos"},
-                        {"titulo": "Análisis y resultados", "subpuntos": ["Subpunto uno", "Subpunto dos"], "pregunta_clave": "Pregunta clave tres"}
-                    ]
-                }
+                "perspectivas": [
+                    {"nombre": "Perspectiva histórica", "descripcion": "Análisis de la evolución temporal"},
+                    {"nombre": "Perspectiva comparativa", "descripcion": "Contraste entre casos"},
+                    {"nombre": "Perspectiva normativa", "descripcion": "Análisis del marco legal"}
+                ]
             })
         return json.dumps({"resultado": "mock"})
     

@@ -3,11 +3,7 @@ proveedores:
     base_url: "https://integrate.api.nvidia.com/v1"
     api_key_env: "NVIDIA_API_KEY"
     modelos:
-      - nombre: "meta/llama-3.1-70b-instruct"
-        tarea: ["requisitos", "normativo", "esquema", "investigacion", "verificacion", "redaccion", "critica"]
-        max_tokens: 4096
-        temperature: 0.1
-      - nombre: "meta/llama-3.1-8b-instruct"
+      - nombre: "nvidia/nemotron-3-ultra-550b-a55b"
         tarea: ["requisitos", "normativo", "esquema", "investigacion", "verificacion", "redaccion", "critica"]
         max_tokens: 4096
         temperature: 0.1
@@ -16,11 +12,7 @@ proveedores:
     base_url: "https://api.groq.com/openai/v1"
     api_key_env: "GROQ_API_KEY"
     modelos:
-      - nombre: "llama-3.1-70b-versatile"
-        tarea: ["requisitos", "normativo", "esquema", "investigacion", "verificacion", "redaccion", "critica"]
-        max_tokens: 4096
-        temperature: 0.1
-      - nombre: "llama-3.1-8b-instant"
+      - nombre: "openai/gpt-oss-120b"
         tarea: ["requisitos", "normativo", "esquema", "investigacion", "verificacion", "redaccion", "critica"]
         max_tokens: 4096
         temperature: 0.1
@@ -29,7 +21,7 @@ proveedores:
     base_url: "https://generativelanguage.googleapis.com/v1beta"
     api_key_env: "GEMINI_API_KEY"
     modelos:
-      - nombre: "gemini-1.5-flash-latest"
+      - nombre: "gemini-3.5-flash-lite"
         tarea: ["requisitos", "normativo", "esquema", "investigacion", "verificacion", "redaccion", "critica"]
         max_tokens: 4096
         temperature: 0.1
@@ -37,17 +29,24 @@ proveedores:
 tareas:
   - nombre: "requisitos"
     descripcion: "Entrevista inicial y validación de requisitos del usuario"
+    timeout: 60
   - nombre: "normativo"
     descripcion: "Carga fichas APA 7 y perfil institucional; define secciones y extensión"
+    timeout: 60
   - nombre: "esquema"
     descripcion: "Pre-escritura STORM: genera esquema con objetivo general y específicos"
     max_llamadas_intento: 3
     max_intentos: 2
+    timeout: 120
   - nombre: "investigacion"
     descripcion: "Búsqueda y recopilación de fuentes académicas con metadatos reales"
+    timeout: 60
   - nombre: "verificacion"
     descripcion: "Comprueba DOI/URL contra Crossref/OpenAlex/Semantic Scholar"
+    timeout: 60
   - nombre: "redaccion"
     descripcion: "Plan + redacción por sección con citas [@clave] solo de fuentes verificadas"
+    timeout: 60
   - nombre: "critica"
     descripcion: "Evalúa criterio por criterio con ficha APA 7 + similitud contra fuentes"
+    timeout: 60

@@ -21,6 +21,18 @@ def cargar_env(ruta=".env"):
             os.environ.setdefault(k.strip(), v.strip())
 
 
+def cargar_modelos_config():
+    """Lee config/modelos.yaml y devuelve lista de proveedores con sus modelos."""
+    import yaml
+    ruta = Path("config/modelos.yaml")
+    if not ruta.exists():
+        print("ERROR: no existe config/modelos.yaml")
+        return []
+    with open(ruta, "r", encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    return data.get("proveedores", [])
+
+
 def probar(nombre, url, headers=None, obligatorio=False, clave=None):
     if clave is not None and not os.environ.get(clave):
         estado = "FALTA CLAVE" if obligatorio else "omitido (sin clave)"
@@ -50,14 +62,30 @@ def main():
     s2_h = {"x-api-key": env("SEMANTIC_SCHOLAR_API_KEY")} if env("SEMANTIC_SCHOLAR_API_KEY") else {}
 
     print("== Modelos ==")
-    r = [
-        probar("NVIDIA NIM", "https://integrate.api.nvidia.com/v1/models",
-               {"Authorization": f"Bearer {env('NVIDIA_API_KEY', '')}"}, True, "NVIDIA_API_KEY"),
-        probar("Groq", "https://api.groq.com/openai/v1/models",
-               {"Authorization": f"Bearer {env('GROQ_API_KEY', '')}"}, False, "GROQ_API_KEY"),
-        probar("Gemini", f"https://generativelanguage.googleapis.com/v1beta/models?key={env('GEMINI_API_KEY', '')}",
-               None, False, "GEMINI_API_KEY"),
-    ]
+    proveedores = cargar_modelos_config()
+    r = []
+    for prov in proveedores:
+        nombre = prov.get("nombre", "").capitalize()
+        base_url = prov.get("base_url", "")
+        api_key_env = prov.get("api_key_env", "")
+        modelos = prov.get("modelos", [])
+        if not modelos:
+            continue
+        # Usar el primer modelo para test de conexión
+        modelo = modelos[0].get("nombre", "")
+        # Construir URL de modelos según el proveedor
+        if nombre.lower() == "nvidia":
+            url = f"{base_url}/models"
+            headers = {"Authorization": f"Bearer {env(api_key_env, '')}"}
+            r.append(probar(f"NVIDIA ({modelo})", url, headers, True, api_key_env))
+        elif nombre.lower() == "groq":
+            url = f"{base_url}/models"
+            headers = {"Authorization": f"Bearer {env(api_key_env, '')}"}
+            r.append(probar(f"Groq ({modelo})", url, headers, False, api_key_env))
+        elif nombre.lower() == "gemini":
+            url = f"{base_url}/models?key={env(api_key_env, '')}"
+            r.append(probar(f"Gemini ({modelo})", url, None, False, api_key_env))
+
     print("== Fuentes ==")
     r += [
         probar("Crossref", f"https://api.crossref.org/works?query=educacion&rows=1&mailto={mail}", obligatorio=True),

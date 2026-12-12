@@ -4,6 +4,9 @@ Script de prueba real para el esquema STORM.
 Usa el router REAL con el tema "Lixiviación de minerales de cobre" y el perfil una-puno-base.
 """
 import json
+from dotenv import load_dotenv
+load_dotenv()
+
 from amauta.agentes.storm import ejecutar_storm
 from amauta.state import EstadoMonografia
 

@@ -49,6 +49,21 @@ def cargar_config() -> list[ProveedorLLM]:
     return [ProveedorLLM(p) for p in data.get("proveedores", [])]
 
 
+def obtener_timeout_tarea(tarea: str) -> float:
+    """Obtiene el timeout en segundos para una tarea desde config/modelos.yaml."""
+    try:
+        ruta = Path("config/modelos.yaml")
+        if ruta.exists():
+            with open(ruta, "r", encoding="utf-8") as f:
+                data = yaml.safe_load(f)
+            for t in data.get("tareas", []):
+                if t.get("nombre") == tarea:
+                    return float(t.get("timeout", 60))
+    except Exception:
+        pass
+    return 60.0
+
+
 def _escribir_log(proyecto_id: str, entrada: dict) -> None:
     """Escribe una entrada en el log del proyecto (sin prompt ni respuesta)."""
     log_dir = Path(f"proyectos/{proyecto_id}")
@@ -58,8 +73,11 @@ def _escribir_log(proyecto_id: str, entrada: dict) -> None:
         f.write(json.dumps(entrada, ensure_ascii=False) + "\n")
 
 
-def _llamar_proveedor(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict], temperatura: float, max_tokens: int) -> tuple[str, dict | None]:
+def _llamar_proveedor(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict], temperatura: float, max_tokens: int, timeout: float) -> tuple[str, dict | None]:
     """Realiza la llamada HTTP síncrona al proveedor. Retorna (contenido, tokens_uso)."""
+    if proveedor.nombre == "gemini":
+        return _llamar_gemini(proveedor, modelo, mensajes, temperatura, max_tokens, timeout)
+    
     headers = {
         "Authorization": f"Bearer {proveedor.api_key}",
         "Content-Type": "application/json",
@@ -72,7 +90,7 @@ def _llamar_proveedor(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict]
         "max_tokens": max_tokens,
     }
     
-    with httpx.Client(timeout=60.0) as client:
+    with httpx.Client(timeout=timeout) as client:
         resp = client.post(url, headers=headers, json=payload)
     
     if resp.status_code == 429:
@@ -88,10 +106,47 @@ def _llamar_proveedor(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict]
     return contenido, tokens
 
 
-def _reintentar_con_espera(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict], temperatura: float, max_tokens: int, reintentado: bool) -> tuple[str, dict | None]:
+def _llamar_gemini(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict], temperatura: float, max_tokens: int, timeout: float) -> tuple[str, dict | None]:
+    """Llama a la API de Gemini (formato diferente a OpenAI)."""
+    headers = {"Content-Type": "application/json"}
+    url = f"{proveedor.base_url}/models/{modelo}:generateContent?key={proveedor.api_key}"
+    
+    contents = []
+    for msg in mensajes:
+        role = "user" if msg["role"] == "user" else "model"
+        contents.append({"role": role, "parts": [{"text": msg["content"]}]})
+    
+    payload = {
+        "contents": contents,
+        "generationConfig": {
+            "temperature": temperatura,
+            "maxOutputTokens": max_tokens,
+        },
+    }
+    
+    with httpx.Client(timeout=timeout) as client:
+        try:
+            resp = client.post(url, headers=headers, json=payload)
+        except httpx.TimeoutException as e:
+            raise LLMError("Timeout", proveedor=proveedor.nombre, codigo=408) from e
+    
+    if resp.status_code == 429:
+        raise LLMError("Rate limit (429)", proveedor=proveedor.nombre, codigo=429)
+    if resp.status_code in (400, 401):
+        raise LLMError(f"Error cliente {resp.status_code}", proveedor=proveedor.nombre, codigo=resp.status_code)
+    if resp.status_code >= 500:
+        raise LLMError(f"Error servidor {resp.status_code}", proveedor=proveedor.nombre, codigo=resp.status_code)
+    
+    data = resp.json()
+    contenido = data["candidates"][0]["content"]["parts"][0]["text"]
+    tokens = data.get("usageMetadata")
+    return contenido, tokens
+
+
+def _reintentar_con_espera(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict], temperatura: float, max_tokens: int, reintentado: bool, timeout: float) -> tuple[str, dict | None]:
     """Intenta llamar al proveedor. Si 429/timeout, espera y reintenta una vez."""
     try:
-        return _llamar_proveedor(proveedor, modelo, mensajes, temperatura, max_tokens)
+        return _llamar_proveedor(proveedor, modelo, mensajes, temperatura, max_tokens, timeout)
     except LLMError as e:
         if e.codigo == 429 and not reintentado:
             espera = 2
@@ -101,10 +156,10 @@ def _reintentar_con_espera(proveedor: ProveedorLLM, modelo: str, mensajes: list[
                 except (ValueError, TypeError):
                     pass
             time.sleep(espera)
-            return _llamar_proveedor(proveedor, modelo, mensajes, temperatura, max_tokens)
+            return _llamar_proveedor(proveedor, modelo, mensajes, temperatura, max_tokens, timeout)
         if isinstance(e.__cause__, httpx.TimeoutException) and not reintentado:
             time.sleep(2)
-            return _llamar_proveedor(proveedor, modelo, mensajes, temperatura, max_tokens)
+            return _llamar_proveedor(proveedor, modelo, mensajes, temperatura, max_tokens, timeout)
         raise
 
 
@@ -155,9 +210,10 @@ def llamar(tarea: str, mensajes: list[dict], proyecto_id: str) -> str:
         modelo_config = proveedor.modelos[modelo_nombre]
         temperatura = modelo_config.get("temperature", 0.1)
         max_tokens = modelo_config.get("max_tokens", 4096)
+        timeout = obtener_timeout_tarea(tarea)
         
         try:
-            contenido, tokens = _reintentar_con_espera(proveedor, modelo_nombre, mensajes, temperatura, max_tokens, False)
+            contenido, tokens = _reintentar_con_espera(proveedor, modelo_nombre, mensajes, temperatura, max_tokens, False, timeout)
             
             _escribir_log(proyecto_id, {
                 "timestamp": datetime.now().isoformat(),
