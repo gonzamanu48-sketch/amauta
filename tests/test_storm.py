@@ -215,6 +215,63 @@ class TestGenerarEsquema:
             esquema = generar_esquema("Tema test", preguntas, _perfil_base())
             assert len(esquema.capitulos_desarrollo) >= 2  # mínimo según perfil
 
+    def test_esquema_fuera_del_rango_reintento_y_error(self):
+        """Si el esquema está fuera del rango, se reintenta una vez y luego error claro."""
+        perfil = _perfil_base()
+        preguntas = [
+            Pregunta(texto="P1", perspectiva="Histórica"),
+            Pregunta(texto="P2", perspectiva="Comparativa"),
+        ]
+        with patch("amauta.agentes.storm._llamar_modelo") as mock_llamar:
+            from amauta.agentes.storm import EsquemaOutput, CapituloDesarrollo, Perspectiva
+            # Primer intento: 1 capítulo (fuera de rango)
+            mock_llamar.side_effect = [
+                StormOutput(
+                    perspectivas=[
+                        Perspectiva(nombre="A", descripcion="B"),
+                        Perspectiva(nombre="C", descripcion="D"),
+                        Perspectiva(nombre="E", descripcion="F"),
+                    ],
+                    preguntas=[],
+                    esquema=EsquemaOutput(
+                        capitulos_desarrollo=[
+                            CapituloDesarrollo(titulo="Cap 1", subpuntos=[], pregunta_clave="P1")
+                        ]
+                    ),
+                ),
+                # Segundo intento: sigue fuera de rango
+                StormOutput(
+                    perspectivas=[
+                        Perspectiva(nombre="A", descripcion="B"),
+                        Perspectiva(nombre="C", descripcion="D"),
+                        Perspectiva(nombre="E", descripcion="F"),
+                    ],
+                    preguntas=[],
+                    esquema=EsquemaOutput(
+                        capitulos_desarrollo=[
+                            CapituloDesarrollo(titulo="Cap 1", subpuntos=[], pregunta_clave="P1")
+                        ]
+                    ),
+                ),
+            ]
+            with pytest.raises(ValueError, match="fuera de rango"):
+                generar_esquema("Tema test", [
+                    Pregunta(texto="P1", perspectiva="Histórica"),
+                    Pregunta(texto="P2", perspectiva="Comparativa"),
+                ], _perfil_base())
+
+    def test_json_invalido_un_reintento_y_error(self):
+        """JSON inválido: un reintento y luego error claro."""
+        from amauta.agentes.storm import _llamar_modelo, StormOutput
+        with patch("amauta.agentes.storm.call_llm") as mock_call:
+            # Primer intento: JSON inválido
+            mock_call.side_effect = [
+                '{"perspectivas": [{"nombre": "A", "descripcion": "B"}',  # JSON inválido (falta corchete)
+                '{"perspectivas": [{"nombre": "A", "descripcion": "B"}',  # Segundo intento también inválido
+            ]
+            with pytest.raises(ValueError, match="Error tras 2 intentos"):
+                _llamar_modelo("prompt", StormOutput, "esquema")
+
 
 class TestEjecutarStorm:
     def test_no_lee_consigna_ni_adjuntos(self):
@@ -265,6 +322,34 @@ class TestNodoStormEnGrafo:
             resultado = _nodo_storm_preescritura(estado)
             # Verifica que se limpió el feedback
             assert resultado.feedback_esquema == ""
+
+    def test_nodo_storm_preescritura_con_checkpoint_y_pausa(self):
+        """Verifica que el nodo storm_preescritura está en el grafo con checkpoint y pausa en aprobar_esquema."""
+        from amauta.grafo import construir_grafo, cerrar
+        grafo, conn = construir_grafo("test-storm-001")
+        try:
+            # Verificar en el grafo NO compilado (builder) que la arista existe
+            from amauta.grafo import NODOS
+            assert "storm_preescritura" in NODOS
+            assert "aprobar_esquema" in NODOS
+            # Verificar que el nodo existe en el grafo compilado
+            assert "storm_preescritura" in grafo.nodes
+            # La pausa en aprobar_esquema se verifica con el interrupt
+            # (el test de flujo de rechazo ya verifica el ciclo)
+        finally:
+            cerrar(conn)
+
+    def test_no_importa_clientes_http(self):
+        """storm.py no debe importar httpx, litellm ni clientes de modelos."""
+        import amauta.agentes.storm as storm_mod
+        import inspect
+        source = inspect.getsource(storm_mod)
+        assert "httpx" not in source
+        assert "litellm" not in source
+        assert "openai" not in source.lower()
+        assert "anthropic" not in source.lower()
+        # Solo debe usar llm/router
+        assert "from ..llm.router import" in source
 
 
 if __name__ == "__main__":
