@@ -27,6 +27,9 @@ class ClienteCrossref(ClienteBase):
         except Exception as e:
             raise
         
+        if respuesta.status_code == 429:
+            # Rate limit: no rompemos el flujo, devolvemos lista vacía
+            return []
         if respuesta.status_code != 200:
             raise Exception(f"Crossref búsqueda HTTP {respuesta.status_code}: {respuesta.text[:200]}")
         

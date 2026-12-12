@@ -27,7 +27,7 @@ class ClienteOpenAlex(ClienteBase):
         params = {
             "search": consulta,
             "per-page": limite,
-            "select": "doi,title,authorships,publication_year,host_venue,primary_location,open_access,abstract_inverted_index",
+            "select": "doi,title,authorships,publication_year,primary_location,open_access,abstract_inverted_index",
         }
         if self.email:
             params["mailto"] = self.email
@@ -41,6 +41,9 @@ class ClienteOpenAlex(ClienteBase):
         except Exception as e:
             raise
         
+        if respuesta.status_code == 429:
+            # Rate limit: no rompemos el flujo, devolvemos lista vacía
+            return []
         if respuesta.status_code != 200:
             raise Exception(f"OpenAlex búsqueda HTTP {respuesta.status_code}: {respuesta.text[:200]}")
         
@@ -103,7 +106,9 @@ class ClienteOpenAlex(ClienteBase):
         if "host_venue" in obra and obra["host_venue"]:
             revista = obra["host_venue"].get("display_name")
         elif "primary_location" in obra and obra["primary_location"]:
-            revista = obra["primary_location"].get("source", {}).get("display_name")
+            source = obra["primary_location"].get("source")
+            if source:
+                revista = source.get("display_name")
         
         url = obra.get("open_access", {}).get("oa_url") or obra.get("doi") or obra.get("id")
         if url and url.startswith("https://doi.org/"):
