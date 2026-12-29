@@ -299,7 +299,7 @@ def _perfil_desde_estado(estado: EstadoMonografia) -> PerfilInstitucional:
 
 
 def ejecutar_storm(estado: EstadoMonografia) -> dict:
-    texto_tema = estado.texto_anonimizado or estado.tema
+    texto_tema = estado.tema_anonimizado or estado.texto_anonimizado or ""
     perfil = _perfil_desde_estado(estado)
     proyecto_id = estado.proyecto_id
     perspectivas = generar_perspectivas(texto_tema, perfil, proyecto_id)

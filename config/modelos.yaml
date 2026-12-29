@@ -4,7 +4,15 @@ proveedores:
     api_key_env: "NVIDIA_API_KEY"
     modelos:
       - nombre: "nvidia/nemotron-3-ultra-550b-a55b"
-        tarea: ["requisitos", "normativo", "esquema", "investigacion", "verificacion", "redaccion", "critica"]
+        tarea: ["requisitos", "normativo", "esquema", "verificacion", "redaccion"]
+        max_tokens: 4096
+        temperature: 0.1
+      - nombre: "nvidia/nemotron-3.5-lightning-30b-a3b"
+        tarea: ["investigacion"]
+        max_tokens: 4096
+        temperature: 0.1
+      - nombre: "minimaxai/minimax-m3.1-flash"
+        tarea: ["critica"]
         max_tokens: 4096
         temperature: 0.1
 

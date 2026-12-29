@@ -11,6 +11,18 @@ from langgraph.types import Command
 pytestmark = pytest.mark.usefixtures("mock_llm_router", "mock_fuentes")
 
 
+@pytest.fixture(autouse=True)
+def _mock_evaluacion_critico(monkeypatch):
+    monkeypatch.setattr(
+        "amauta.agentes.critico.call_llm",
+        lambda tarea, mensajes, proyecto_id: "[]",
+    )
+    monkeypatch.setattr(
+        "amauta.agentes.critico.capa_codigo",
+        lambda texto, ficha, perfil, claves_validas, fuentes_disponibles: [],
+    )
+
+
 @pytest.fixture
 def proyecto_id():
     return "test-grafo-001"
@@ -34,7 +46,7 @@ def estado_inicial(proyecto_id):
         proyecto_id=proyecto_id,
         tema="Tesis de prueba",
         universidad="UNA Puno",
-        perfil="ingenieria",
+        perfil="una-puno-base",
         requisitos="Requisitos basicos"
     )
 

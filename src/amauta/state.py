@@ -50,6 +50,8 @@ class EstadoMonografia(BaseModel):
 
     requisitos_aprobados: bool = False
     feedback_requisitos: str = ""
+    tema_anonimizado: str = ""
+    consigna_anonimizada: str = ""
     texto_anonimizado: str = ""
     mapeo_presidio_path: str = ""
 
@@ -65,6 +67,7 @@ class EstadoMonografia(BaseModel):
 
     fuentes_candidatas: list[FuenteVerificada] = []
     fuentes_por_capitulo: dict[str, list[str]] = {}
+    capitulos_cobertura_baja: list[str] = []
     fuentes: dict[str, FuenteVerificada] = {}
     fuentes_aprobadas: bool = False
     feedback_fuentes: str = ""

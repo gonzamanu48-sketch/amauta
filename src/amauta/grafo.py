@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from typing import Literal
 from langgraph.graph import StateGraph, END
@@ -10,11 +11,15 @@ from .agentes.investigador import ejecutar_investigador
 from .agentes.verificador import verificar_fuentes
 from .agentes.redactor import nodo_redactor as nodo_redactor_real
 from .agentes.critico import nodo_critico as nodo_critico_real, nodo_redactor_critico_ciclo
+from .privacidad.anonimizador import Anonimizador
+
+logger = logging.getLogger(__name__)
 
 
 # === REGLA DE ANONIMIZACIÓN ===
 # Tras nodo "anonimizador", los nodos con LLM (storm_preescritura, investigador,
-# verificador, redactor, critico, maquetador) SOLO leen estado.texto_anonimizado.
+# verificador, redactor, critico, maquetador) SOLO reciben una copia saneada
+# (tema/consigna anonimizados) o leen tema_anonimizado/consigna_anonimizada.
 # NUNCA leen: tema, requisitos, archivos_adjuntos, ni datos personales.
 # Código antes de cada interrupt() debe ser IDEMPOTENTE (re-entrable sin efectos secundarios).
 
@@ -38,6 +43,43 @@ NODOS = [
 
 def _nodo_vacio(estado: EstadoMonografia) -> EstadoMonografia:
     return estado
+
+
+def _abrir_anonimizador(estado: EstadoMonografia) -> Anonimizador:
+    anonimizador = Anonimizador(estado.proyecto_id)
+    if estado.mapeo_presidio_path:
+        ruta = Path(estado.mapeo_presidio_path)
+        if ruta.exists():
+            anonimizador.mapa_path = ruta
+    if anonimizador.mapa_path.exists():
+        anonimizador._cargar_mapa()
+    return anonimizador
+
+
+def _anonimizar_feedback(estado: EstadoMonografia, feedback: str) -> str:
+    if not feedback:
+        return feedback
+    anonimizador = _abrir_anonimizador(estado)
+    feedback_anon, _ = anonimizador.anonimizar(feedback)
+    anonimizador._guardar_mapa()
+    estado.mapeo_presidio_path = str(anonimizador.mapa_path)
+    return feedback_anon
+
+
+def _estado_para_llm(estado: EstadoMonografia) -> EstadoMonografia:
+    tema_llm = estado.tema_anonimizado or estado.texto_anonimizado
+    return estado.model_copy(update={
+        "tema": tema_llm,
+        "requisitos": estado.consigna_anonimizada,
+        "archivos_adjuntos": [],
+    })
+
+
+def _normas_dir() -> Path:
+    local = Path("normas")
+    if local.exists():
+        return local
+    return Path(__file__).resolve().parents[2] / "normas"
 
 
 def _nodo_requisitos(estado: EstadoMonografia) -> EstadoMonografia:
@@ -65,22 +107,32 @@ def _nodo_aprobar_requisitos(estado: EstadoMonografia) -> Command[Literal["anoni
 
 
 def _nodo_anonimizador(estado: EstadoMonografia) -> EstadoMonografia:
-    estado.texto_anonimizado = f"[ANONIMIZADO] {estado.requisitos}"
-    estado.mapeo_presidio_path = f"proyectos/{estado.proyecto_id}/mapeo.json"
+    anonimizador = _abrir_anonimizador(estado)
+    tema_anon, _ = anonimizador.anonimizar(estado.tema)
+    consigna_anon, _ = anonimizador.anonimizar(estado.requisitos)
+    if estado.feedback_requisitos:
+        feedback_anon, _ = anonimizador.anonimizar(estado.feedback_requisitos)
+        estado.feedback_requisitos = feedback_anon
+    anonimizador._guardar_mapa()
+    estado.tema_anonimizado = tema_anon
+    estado.consigna_anonimizada = consigna_anon
+    estado.texto_anonimizado = f"[ANONIMIZADO] {tema_anon}\n{consigna_anon}"
+    estado.mapeo_presidio_path = str(anonimizador.mapa_path)
     return estado
 
 
 def _nodo_normativo(estado: EstadoMonografia) -> EstadoMonografia:
-    estado.fichas_ap7 = {"introduccion": {}, "marco_teorico": {}, "metodologia": {}, "resultados": {}, "conclusiones": {}}
-    estado.perfil_institucional = {"universidad": estado.universidad, "perfil": estado.perfil}
+    from .agentes.normativo import cargar_normativo
+    cargar_normativo(estado.perfil, estado=estado, base_path=_normas_dir())
     return estado
 
 
 def _nodo_storm_preescritura(estado: EstadoMonografia) -> EstadoMonografia:
     feedback = estado.feedback_esquema or ""
     if feedback:
+        feedback = _anonimizar_feedback(estado, feedback)
         estado.feedback_esquema = ""
-    resultado = ejecutar_storm(estado)
+    resultado = ejecutar_storm(_estado_para_llm(estado))
     if feedback:
         for cap in resultado["esquema"]["capitulos_desarrollo"]:
             cap["pregunta_clave"] += f" (feedback: {feedback[:100]})"
@@ -99,7 +151,7 @@ def _nodo_aprobar_esquema(estado: EstadoMonografia) -> Command[Literal["investig
         "estado_actual": {"esquema": estado.esquema}
     })
     accion = resultado.get("accion", "rechazar")
-    feedback = resultado.get("feedback", "")
+    feedback = _anonimizar_feedback(estado, resultado.get("feedback", ""))
     if accion == "aprobar":
         estado.esquema_aprobado = True
         estado.feedback_esquema = feedback
@@ -111,10 +163,16 @@ def _nodo_aprobar_esquema(estado: EstadoMonografia) -> Command[Literal["investig
 
 
 def _nodo_investigador(estado: EstadoMonografia) -> EstadoMonografia:
-    resultado = ejecutar_investigador(estado)
-    estado.fuentes_candidatas = resultado["fuentes_candidatas"]
-    estado.fuentes_por_capitulo = resultado["fuentes_por_capitulo"]
+    from .state import FuenteVerificada
+    resultado = ejecutar_investigador(_estado_para_llm(estado))
+    estado.fuentes_candidatas = [
+        f if isinstance(f, FuenteVerificada) else FuenteVerificada(**f)
+        for f in resultado.get("fuentes_candidatas", [])
+    ]
+    estado.fuentes_por_capitulo = resultado.get("fuentes_por_capitulo", {})
+    estado.api_calls_usadas = resultado.get("api_calls_usadas", estado.api_calls_usadas)
     estado.tope_api_alcanzado = resultado.get("tope_alcanzado", False)
+    estado.capitulos_cobertura_baja = resultado.get("capitulos_cobertura_baja", [])
     return estado
 
 
@@ -146,10 +204,12 @@ def _nodo_aprobar_fuentes(estado: EstadoMonografia) -> Command[Literal["redactor
             "fuentes_no_verificadas": {k: v for k, v in estado.fuentes.items() if getattr(v, "estado", None) == "no_verificado"},
             "total_verificadas": len(verificadas),
             "min_fuentes_perfil": min_fuentes,
+            "capitulos_cobertura_baja": estado.capitulos_cobertura_baja,
+            "api_calls_usadas": estado.api_calls_usadas,
         }
     })
     accion = resultado.get("accion", "rechazar")
-    feedback = resultado.get("feedback", "")[:500]
+    feedback = _anonimizar_feedback(estado, resultado.get("feedback", "")[:500])
     if accion == "aprobar":
         estado.fuentes_aprobadas = True
         estado.feedback_fuentes = feedback
@@ -163,8 +223,7 @@ def _nodo_aprobar_fuentes(estado: EstadoMonografia) -> Command[Literal["redactor
 def _nodo_redactor(estado: EstadoMonografia) -> EstadoMonografia:
     """Nodo redactor: redacta todas las secciones de una vez (cuerpo primero, luego al_final)."""
     if not estado.secciones:
-        resultado = nodo_redactor_real(estado)
-        estado.secciones = {k: type('obj', (object,), v)() for k, v in resultado["secciones"].items()}
+        resultado = nodo_redactor_real(_estado_para_llm(estado))
         # Convertir a objetos con atributos
         from .state import SeccionRedactada
         estado.secciones = {k: SeccionRedactada(**v) for k, v in resultado["secciones"].items()}
@@ -182,7 +241,7 @@ def _nodo_critico(estado: EstadoMonografia) -> Command[Literal["redactor", "desa
         return Command(goto="redactor", update=estado)
     
     # Si no hay reescrituras pendientes, evaluar con crítico
-    resultado = nodo_critico_real(estado)
+    resultado = nodo_critico_real(_estado_para_llm(estado))
     
     # Actualizar estado con resultados
     if "secciones" in resultado:
@@ -203,7 +262,27 @@ def _nodo_critico(estado: EstadoMonografia) -> Command[Literal["redactor", "desa
 
 
 def _nodo_desanonimizar(estado: EstadoMonografia) -> EstadoMonografia:
+    if not estado.secciones and not estado.esquema:
+        return estado
+    anonimizador = _abrir_anonimizador(estado)
+    if not anonimizador.mapa_path.exists():
+        return estado
+    for seccion in estado.secciones.values():
+        if getattr(seccion, "contenido", ""):
+            seccion.contenido = anonimizador.desanonimizar(seccion.contenido)
+    if estado.esquema:
+        estado.esquema = _desanonimizar_estructura(estado.esquema, anonimizador)
     return estado
+
+
+def _desanonimizar_estructura(valor, anonimizador: Anonimizador):
+    if isinstance(valor, str):
+        return anonimizador.desanonimizar(valor)
+    if isinstance(valor, list):
+        return [_desanonimizar_estructura(v, anonimizador) for v in valor]
+    if isinstance(valor, dict):
+        return {k: _desanonimizar_estructura(v, anonimizador) for k, v in valor.items()}
+    return valor
 
 
 def _nodo_maquetador(estado: EstadoMonografia) -> EstadoMonografia:

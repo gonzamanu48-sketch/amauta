@@ -3,13 +3,13 @@
 > Pega este archivo al inicio de cada chat con Claude. OpenCode lo actualiza al final de cada sesión.
 
 **Última actualización:** 2026-12-28
-**Fase actual:** Integración en curso — Tanda A ✓; Fases 5-7 incompletas
+**Fase actual:** Integración en curso — Tandas A y B ✓; Tandas C y D pendientes
 **Alcance:** solo monografía universitaria APA 7
 
 ## Resumen de relevo
 - **Líder:** Claude (arquitectura, fichas APA 7, revisión) | **Constructor:** OpenCode (implementación, tests)
-- **Bloqueos:** 1 fallo preexistente en test de investigador (ver abajo). Pendiente inputs de Manuel.
-- **Siguiente paso:** Tanda B — conectar nodos reales de privacidad y normativo al grafo.
+- **Bloqueos:** 2 modelos NVIDIA fallan en llamada real: `nemotron-3-ultra` HTTP 404 y `minimax-m3.1-flash` timeout (sin cambiar modelos). Pendiente inputs de Manuel.
+- **Siguiente paso:** Tanda C — alinear capítulos/esquema y corregir ciclo redactor-crítico.
 
 ## Decisiones cerradas (no reabrir sin motivo)
 - LangGraph · GPT Researcher + STORM (como nodos) · Quarto + apaquarto + CSL APA 7 · carátula institucional con docxtpl
@@ -37,7 +37,7 @@
 
 ## Integración pendiente (auditoría 2026-12-28)
 - [x] Tanda A: `.gitignore`, contrato `nueva↔requisitos` (un ID, perfil sin `.yaml`, datos de carátula solo en `proyectos/<id>/requisitos.json`), `Command(resume=...)` con `continuar` interactivo, `demo` eliminado, fallback del router ante timeout/red, test CLI con SQLite real.
-- [ ] Tanda B: conectar anonimizador Presidio reversible, normativo real y desanonimización; nodos LLM solo leen `texto_anonimizado`.
+- [x] Tanda B: anonimizador Presidio reversible con mapeo único, normativo real estricto, desanonimización de secciones/esquema y copia saneada (`_estado_para_llm`) para storm/investigador/redactor/crítico; 283 tests verdes, 1 skipped.
 - [ ] Tanda C: alinear capítulos/esquema entre perfiles, investigador y redactor; corregir crítico (fuentes por sección, feedback, tope 2 vueltas).
 - [ ] Tanda D: conectar QMD, carátula, exportación y maquetación/entrega; E2E real.
 
@@ -67,10 +67,12 @@
 - Fase 5 (módulos base): config/redaccion.yaml, prompts redactor/critico, citas.py, redactor.py, critico.py, tests/test_citas.py, test_redactor.py, test_critico.py; falta integración real a nodos
 - Fase 6 (módulos base): render/qmd.py, caratula.py, maquetar.py y sus tests; falta conexión al nodo maquetador
 - Fase 7 (parcial): privacidad/anonimizador.py y tests; CLI Typer (nueva, continuar, estado, verificar); Tanda A corrigió contrato y resume
+- Tanda B: `tests/test_privacidad_grafo.py` (mapeo único, desanonimización, normativo real, sanitización de wrappers y fuga E2E sin datos personales hacia LLM); fix `.replace("{FUENTES_JSON}")`; `config/modelos.yaml` con 3 modelos NVIDIA por tarea.
 
 ## Problemas abiertos
-- 1 fallo preexistente: `tests/test_investigador.py::TestNivelLectura::test_nivel_lectura_resumen_o_metadatos` (no tocado en Tanda A)
-- Tanda A: 276 passed, 1 failed (preexistente), 1 skipped, 2 deselected
+- Test de nivel de lectura corregido en Tanda B.
+- `nvidia/nemotron-3-ultra-550b-a55b`: llamada real devuelve HTTP 404 (router lanza `KeyError: 'choices'`); `minimaxai/minimax-m3.1-flash`: timeout 60s y 120s. `nvidia/nemotron-3.5-lightning-30b-a3b` respondió JSON válido (771 tokens). No se cambiaron modelos.
+- Tanda B: `283 passed, 1 skipped, 2 deselected`; `test_grafo.py` mockea `critico.call_llm` y `critico.capa_codigo` para no entrar al ciclo incompleto (Tanda C).
 
 ## Siguiente paso exacto
-Tanda B: conectar anonimizador Presidio reversible, normativo real y desanonimización en `grafo.py`; después Tanda C (capítulos/crítico) y Tanda D (maquetación/E2E).
+Tanda C: alinear capítulos/esquema entre perfiles, investigador y redactor; corregir crítico (fuentes por sección, feedback, tope 2 vueltas) y retirar mocks de evaluación de `test_grafo.py`; después Tanda D (maquetación/E2E) y revisar disponibilidad real de los 3 modelos NVIDIA.

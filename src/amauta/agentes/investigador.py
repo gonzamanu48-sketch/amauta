@@ -447,7 +447,7 @@ def puntuar_relevancia(
             tema=tema,
             capitulo=capitulo,
             lote_size=len(lote),
-        ).replace("{{FUENTES_JSON}}", fuentes_json)
+        ).replace("{FUENTES_JSON}", fuentes_json)
         
         max_intentos = 2
         puntuaciones = {}
@@ -505,6 +505,7 @@ def investigar_capitulo(
     
     todas_fuentes: List[FuenteCandidataInterna] = []
     consultas_usadas: List[str] = []
+    fuentes_relevantes: List[FuenteCandidataInterna] = []
     cobertura_baja = False
     
     for ronda in range(1, max_rondas + 1):
@@ -561,7 +562,9 @@ def nodo_investigador(estado: EstadoMonografia) -> Dict[str, Any]:
     pasa al verificador.
     """
     proyecto_id = estado.proyecto_id
-    tema = estado.tema
+    tema = estado.tema_anonimizado or estado.texto_anonimizado
+    if not tema:
+        raise ValueError("El investigador requiere tema anonimizado")
     
     if not estado.esquema_aprobado:
         raise ValueError("No hay esquema aprobado")
@@ -579,7 +582,8 @@ def nodo_investigador(estado: EstadoMonografia) -> Dict[str, Any]:
     if "anio_fin" in perfil:
         filtros["anio_fin"] = perfil["anio_fin"]
     
-    api_calls_usadas: Dict[str, int] = {"busqueda": 0}
+    api_calls_usadas: Dict[str, int] = dict(estado.api_calls_usadas or {})
+    api_calls_usadas.setdefault("busqueda", 0)
     todas_fuentes_por_capitulo: Dict[str, List[FuenteCandidataInterna]] = {}
     capitulos_cobertura_baja: List[str] = []
     

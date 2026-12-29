@@ -50,10 +50,13 @@ class Anonimizador:
         
         self._entidades: List[EntidadAnonimizada] = []
         self._contador_marcadores: Dict[str, int] = {}
-        
-        # Cargar analizador de Presidio
-        self._inicializar_presidio()
-    
+        self.analyzer = None
+
+    def _asegurar_analyzer(self):
+        """Inicializa Presidio solo cuando se necesita anonimizar texto."""
+        if self.analyzer is None:
+            self._inicializar_presidio()
+
     def _inicializar_presidio(self):
         """Inicializa el analizador de Presidio con configuración para español."""
         try:
@@ -114,11 +117,16 @@ class Anonimizador:
         """
         Anonimiza el texto: PRIMERO regex personalizados (prioridad alta), LUEGO Presidio.
         
+        El mapeo se acumula entre llamadas para reutilizar marcadores y mantener
+        un único mapa reversible por proyecto.
+
         Returns:
             Tupla (texto_anonimizado, lista_entidades_anonimizadas)
         """
-        self._entidades = []
-        self._contador_marcadores = {}
+        if not texto:
+            return "", []
+        
+        self._asegurar_analyzer()
         
         # Lista de todas las detecciones: (inicio, fin, tipo, texto_original)
         detecciones: List[Tuple[int, int, str, str]] = []
@@ -127,11 +135,10 @@ class Anonimizador:
         for tipo, patron in self.PATRONES_PERSONALIZADOS.items():
             for match in re.finditer(patron, texto):
                 inicio, fin = match.start(), match.end()
-                texto_entidad = match.group()
                 # Verificar que no se solape con detecciones previas
                 solapado = False
-                for ini, fin, _, _ in detecciones:
-                    if not (fin <= inicio or fin <= inicio):
+                for ini_prev, fin_prev, _, _ in detecciones:
+                    if inicio < fin_prev and fin > ini_prev:
                         solapado = True
                         break
                 if not solapado:
@@ -168,22 +175,36 @@ class Anonimizador:
         # 3. Construir texto anonimizado y registrar entidades
         texto_anonimizado = ""
         pos_actual = 0
+        entidades_texto: List[EntidadAnonimizada] = []
         
         for inicio, fin, tipo, texto_original in detecciones:
             # Añadir texto antes de la entidad
             texto_anonimizado += texto[pos_actual:inicio]
             
-            # Generar marcador y registrar
-            marcador = self._generar_marcador(tipo)
-            
-            entidad = EntidadAnonimizada(
-                original=texto_original,
-                marcador=marcador,
-                tipo=tipo,
-                inicio=inicio,
-                fin=fin,
+            existente = next(
+                (e for e in self._entidades if e.original == texto_original),
+                None,
             )
-            self._entidades.append(entidad)
+            if existente:
+                marcador = existente.marcador
+                entidad = EntidadAnonimizada(
+                    original=existente.original,
+                    marcador=existente.marcador,
+                    tipo=existente.tipo,
+                    inicio=inicio,
+                    fin=fin,
+                )
+            else:
+                marcador = self._generar_marcador(tipo)
+                entidad = EntidadAnonimizada(
+                    original=texto_original,
+                    marcador=marcador,
+                    tipo=tipo,
+                    inicio=inicio,
+                    fin=fin,
+                )
+                self._entidades.append(entidad)
+            entidades_texto.append(entidad)
             
             texto_anonimizado += marcador
             pos_actual = fin
@@ -191,8 +212,11 @@ class Anonimizador:
         # Añadir texto restante
         texto_anonimizado += texto[pos_actual:]
         
-        logger.info(f"Anonimizadas {len(self._entidades)} entidades en texto de {len(texto)} chars")
-        return texto_anonimizado, self._entidades
+        logger.info(
+            f"Anonimizadas {len(entidades_texto)} entidades en texto de {len(texto)} chars "
+            f"(mapa acumulado: {len(self._entidades)})"
+        )
+        return texto_anonimizado, entidades_texto
     
     def desanonimizar(self, texto_anonimizado: str) -> str:
         """Revierte la anonimización usando el mapa guardado."""
@@ -221,6 +245,7 @@ class Anonimizador:
             with open(self.mapa_path, "r", encoding="utf-8") as f:
                 datos = json.load(f)
             self._entidades = [EntidadAnonimizada(**d) for d in datos]
+            self._contador_marcadores = {}
             # Actualizar contadores
             for e in self._entidades:
                 tipo = e.tipo
@@ -232,6 +257,7 @@ class Anonimizador:
         else:
             logger.warning(f"No existe mapa de anonimización en {self.mapa_path}")
             self._entidades = []
+            self._contador_marcadores = {}
 
 
 def anonimizar_requisitos(proyecto_id: str, requisitos: str) -> Tuple[str, Dict[str, Any]]:
@@ -242,6 +268,8 @@ def anonimizar_requisitos(proyecto_id: str, requisitos: str) -> Tuple[str, Dict[
         Tupla (texto_anonimizado, info_anonimizacion)
     """
     anonimizador = Anonimizador(proyecto_id)
+    if anonimizador.mapa_path.exists():
+        anonimizador._cargar_mapa()
     texto_anon, entidades = anonimizador.anonimizar(requisitos)
     anonimizador._guardar_mapa()
     

@@ -185,6 +185,6 @@ def estado_inicial(proyecto_id):
         proyecto_id=proyecto_id,
         tema="Tesis de prueba",
         universidad="UNA Puno",
-        perfil="ingenieria",
+        perfil="una-puno-base",
         requisitos="Requisitos basicos"
     )
