@@ -1,4 +1,6 @@
 """Tests para CLI (src/amauta/__main__.py)"""
+import json
+import shutil
 import pytest
 from pathlib import Path
 import tempfile
@@ -88,41 +90,117 @@ class TestCLIResumenes:
         assert "DOI inválido" in captured.out
 
 
-class TestCLICommands:
-    def test_demo_crea_proyecto(self):
-        """Test que demo crea proyecto y ejecuta pipeline (mock)."""
-        from amauta.__main__ import app
+class TestCLINuevaContinuar:
+    def test_nueva_hasta_primera_pausa_y_continuar_en_invocacion_nueva(self, tmp_path, monkeypatch):
+        """CLI real con SQLite: nueva pausa en requisitos y continuar reanuda con Command(resume)."""
+        import httpx
         from typer.testing import CliRunner
-        import os
-        
+        from amauta.__main__ import app
+        from amauta.grafo import construir_grafo, cerrar
+        import amauta.agentes.requisitos as requisitos_mod
+
+        repo_root = Path(__file__).resolve().parents[1]
+        shutil.copytree(repo_root / "config", tmp_path / "config")
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(requisitos_mod, "PROYECTOS_DIR", tmp_path / "proyectos")
+        monkeypatch.setattr(requisitos_mod, "PERFILES_DIR", tmp_path / "perfiles")
+        monkeypatch.setenv("NVIDIA_API_KEY", "test-nvidia")
+        monkeypatch.delenv("GROQ_API_KEY", raising=False)
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+        prompts_llm = []
+
+        def fake_post(self, url, headers=None, json=None, **kwargs):
+            contenido = json["messages"][0]["content"]
+            prompts_llm.append(contenido.lower())
+            if "perspectivas académicas" in contenido.lower():
+                data = {
+                    "perspectivas": [
+                        {"nombre": "Perspectiva histórica", "descripcion": "Evolución temporal"},
+                        {"nombre": "Perspectiva comparativa", "descripcion": "Contraste de casos"},
+                        {"nombre": "Perspectiva normativa", "descripcion": "Marco legal"},
+                    ]
+                }
+            elif "capitulos_desarrollo" in contenido.lower() or "rango obligatorio" in contenido.lower():
+                data = {
+                    "capitulos_desarrollo": [
+                        {
+                            "titulo": "Antecedentes y contexto",
+                            "subpuntos": ["Evolución histórica", "Marco normativo"],
+                            "pregunta_clave": "¿Cómo ha evolucionado el proceso?",
+                        },
+                        {
+                            "titulo": "Análisis comparativo",
+                            "subpuntos": ["Casos representativos", "Factores explicativos"],
+                            "pregunta_clave": "¿Qué diferencias existen entre casos?",
+                        },
+                    ]
+                }
+            elif "preguntas de investigaci" in contenido.lower():
+                data = {
+                    "preguntas": [
+                        {"texto": "¿Cómo ha evolucionado el proceso?", "perspectiva": "Perspectiva histórica"},
+                        {"texto": "¿Qué diferencias existen entre casos?", "perspectiva": "Perspectiva comparativa"},
+                    ]
+                }
+            else:
+                raise AssertionError(f"Prompt inesperado al LLM: {contenido[:100]}")
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.json.return_value = {
+                "choices": [{"message": {"content": json_dumps(data)}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            }
+            return resp
+
+        def json_dumps(data):
+            return json.dumps(data, ensure_ascii=False)
+
+        monkeypatch.setattr(httpx.Client, "post", fake_post)
+
+        entradas_nueva = "\n".join([
+            "", "Lixiviación de cobre en minerales oxidados",
+            "", "", "",
+            "", "",
+            "", "", "", "", "", "", "", "",
+            "si", "no",
+            "Ana Pérez", "Dr. García", "2024-12-31",
+            "Metodología de la Investigación", "2024-2",
+            "no",
+        ]) + "\n"
         runner = CliRunner()
-        with patch("amauta.__main__.construir_grafo") as mock_grafo, \
-             patch("amauta.__main__.cerrar"), \
-             patch("amauta.agentes.requisitos.cargar_normativo"), \
-             patch("amauta.agentes.requisitos.guardar_perfil"), \
-             patch.dict(os.environ, {"MOCK_MODE": "1"}):
-            
-            # Mock grafo que retorna estado final con docx
-            mock_grafo_instance = MagicMock()
-            mock_grafo_instance.get_state.return_value.values = {
-                "proyecto_id": "demo-test",
-                "tema": "Test",
-                "docx_path": "proyectos/demo-test/monografia.docx",
-                "pdf_path": "proyectos/demo-test/monografia.pdf",
-                "informe_path": "proyectos/demo-test/informe.md",
-            }
-            mock_grafo_instance.invoke.return_value = {
-                "proyecto_id": "demo-test",
-                "tema": "Test",
-                "docx_path": "proyectos/demo-test/monografia.docx",
-            }
-            mock_grafo.return_value = (mock_grafo_instance, MagicMock())
-            
-            runner = CliRunner()
-            result = runner.invoke(app, ["demo", "--tema", "Test Demo", "--id", "demo-test"])
-            
-            assert result.exit_code == 0
-            assert "Demo completada" in result.output or "Demo completada" in result.output
+        resultado_nueva = runner.invoke(app, ["nueva", "--id", "cli-test-001"], input=entradas_nueva)
+        assert resultado_nueva.exit_code == 0, resultado_nueva.output
+        assert "Pausa 1" in resultado_nueva.output
+
+        requisitos_json = tmp_path / "proyectos" / "cli-test-001" / "requisitos.json"
+        assert requisitos_json.exists()
+        datos = json.loads(requisitos_json.read_text(encoding="utf-8"))
+        assert datos == {
+            "autor": "Ana Pérez",
+            "docente": "Dr. García",
+            "fecha_entrega": "2024-12-31",
+            "curso": "Metodología de la Investigación",
+        }
+
+        resultado_continuar = runner.invoke(app, ["continuar", "cli-test-001"], input="s\n")
+        assert resultado_continuar.exit_code == 0, resultado_continuar.output
+        assert "¿Aprueba el esquema?" in resultado_continuar.output
+        assert len(prompts_llm) >= 3
+
+        grafo, conn = construir_grafo("cli-test-001")
+        try:
+            config = {"configurable": {"thread_id": "cli-test-001"}}
+            estado = EstadoMonografia(**grafo.get_state(config).values)
+        finally:
+            cerrar(conn)
+
+        assert estado.requisitos_aprobados is True
+        assert estado.esquema_aprobado is False
+        assert estado.perfil == "una-puno-base"
+        assert estado.esquema.get("capitulos_desarrollo")
+        assert "Ana Pérez" not in json.dumps(estado.model_dump(), default=str)
+        assert "Dr. García" not in json.dumps(estado.model_dump(), default=str)
 
 
 class TestVerificarConexion:

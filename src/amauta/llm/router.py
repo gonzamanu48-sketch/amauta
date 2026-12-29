@@ -91,7 +91,15 @@ def _llamar_proveedor(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict]
     }
     
     with httpx.Client(timeout=timeout) as client:
-        resp = client.post(url, headers=headers, json=payload)
+        try:
+            resp = client.post(url, headers=headers, json=payload)
+        except httpx.TimeoutException as e:
+            raise LLMError("Timeout", proveedor=proveedor.nombre, codigo=408) from e
+        except httpx.RequestError as e:
+            raise LLMError(
+                f"Error de red: {type(e).__name__}",
+                proveedor=proveedor.nombre,
+            ) from e
     
     if resp.status_code == 429:
         raise LLMError("Rate limit (429)", proveedor=proveedor.nombre, codigo=429)
@@ -129,6 +137,11 @@ def _llamar_gemini(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict], t
             resp = client.post(url, headers=headers, json=payload)
         except httpx.TimeoutException as e:
             raise LLMError("Timeout", proveedor=proveedor.nombre, codigo=408) from e
+        except httpx.RequestError as e:
+            raise LLMError(
+                f"Error de red: {type(e).__name__}",
+                proveedor=proveedor.nombre,
+            ) from e
     
     if resp.status_code == 429:
         raise LLMError("Rate limit (429)", proveedor=proveedor.nombre, codigo=429)
@@ -145,8 +158,19 @@ def _llamar_gemini(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict], t
 
 def _reintentar_con_espera(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict], temperatura: float, max_tokens: int, reintentado: bool, timeout: float) -> tuple[str, dict | None]:
     """Intenta llamar al proveedor. Si 429/timeout, espera y reintenta una vez."""
+    def _intentar_llamada():
+        try:
+            return _llamar_proveedor(proveedor, modelo, mensajes, temperatura, max_tokens, timeout)
+        except httpx.TimeoutException as e:
+            raise LLMError("Timeout", proveedor=proveedor.nombre, codigo=408) from e
+        except httpx.RequestError as e:
+            raise LLMError(
+                f"Error de red: {type(e).__name__}",
+                proveedor=proveedor.nombre,
+            ) from e
+
     try:
-        return _llamar_proveedor(proveedor, modelo, mensajes, temperatura, max_tokens, timeout)
+        return _intentar_llamada()
     except LLMError as e:
         if e.codigo == 429 and not reintentado:
             espera = 2
@@ -156,10 +180,10 @@ def _reintentar_con_espera(proveedor: ProveedorLLM, modelo: str, mensajes: list[
                 except (ValueError, TypeError):
                     pass
             time.sleep(espera)
-            return _llamar_proveedor(proveedor, modelo, mensajes, temperatura, max_tokens, timeout)
+            return _intentar_llamada()
         if isinstance(e.__cause__, httpx.TimeoutException) and not reintentado:
             time.sleep(2)
-            return _llamar_proveedor(proveedor, modelo, mensajes, temperatura, max_tokens, timeout)
+            return _intentar_llamada()
         raise
 
 

@@ -1,3 +1,4 @@
+import json
 import re
 import uuid
 from collections.abc import Callable
@@ -157,6 +158,22 @@ def guardar_consigna(proyecto_id: str, texto: str) -> Path:
     return ruta
 
 
+def guardar_requisitos_locales(proyecto_id: str, datos: dict) -> Path:
+    """Guarda datos de carátula solo en el proyecto local (nunca salen a APIs)."""
+    proyecto_dir = PROYECTOS_DIR / proyecto_id
+    proyecto_dir.mkdir(parents=True, exist_ok=True)
+    ruta = proyecto_dir / "requisitos.json"
+    with ruta.open("w", encoding="utf-8") as f:
+        json.dump(datos, f, ensure_ascii=False, indent=2)
+    return ruta
+
+
+def cargar_requisitos_locales(proyecto_id: str) -> dict:
+    ruta = PROYECTOS_DIR / proyecto_id / "requisitos.json"
+    with ruta.open(encoding="utf-8") as f:
+        return json.load(f)
+
+
 def generar_resumen(estado: EstadoMonografia) -> str:
     lines = [
         f"Proyecto: {estado.proyecto_id}",
@@ -304,25 +321,43 @@ def preguntar_consigna(preguntar: Callable[[str], str]) -> str | None:
     return None
 
 
-def preguntar_curso_semestre(preguntar: Callable[[str], str]) -> tuple[str, str]:
+def preguntar_datos_caratula(preguntar: Callable[[str], str]) -> dict:
+    """Pide datos personales de carátula que solo se guardan en el proyecto local."""
+    print("\n--- Datos de carátula (solo se guardan en local) ---")
+    autor = preguntar("Autor: ").strip() or "Autor"
+    docente = preguntar("Docente: ").strip() or "Docente"
+    fecha_entrega = preguntar("Fecha de entrega (ej: 2024-12-31): ").strip() or "Fecha"
+    return {"autor": autor, "docente": docente, "fecha_entrega": fecha_entrega}
+
+
+def _preguntar_curso_semestre_completo(
+    preguntar: Callable[[str], str],
+) -> tuple[str, str, str, str]:
     while True:
         curso = preguntar("Curso (ej: metodologia-investigacion): ").strip()
         semestre = preguntar("Semestre (ej: 2024-1): ").strip()
         try:
             curso_norm = normalizar_curso_semestre(curso)
             semestre_norm = normalizar_curso_semestre(semestre)
-            return curso_norm, semestre_norm
+            return curso_norm, semestre_norm, curso, semestre
         except ValueError as e:
             print(f"  Error: {e}")
+
+
+def preguntar_curso_semestre(preguntar: Callable[[str], str]) -> tuple[str, str]:
+    curso_norm, semestre_norm, _, _ = _preguntar_curso_semestre_completo(preguntar)
+    return curso_norm, semestre_norm
 
 
 def entrevistar(
     preguntar: Callable[[str], str],
     confirmar: Callable[[str], bool],
     base_path: Path = NORMAS_BASE_PATH,
+    proyecto_id: str | None = None,
 ) -> dict:
     perfil_base = cargar_normativo(base_path)
-    proyecto_id = generar_proyecto_id()
+    if proyecto_id is None:
+        proyecto_id = generar_proyecto_id()
 
     print(f"\n=== Entrevista de requisitos - Proyecto {proyecto_id} ===\n")
 
@@ -379,8 +414,11 @@ def entrevistar(
     if pendientes:
         requisitos_texto += f"\nPendientes: {', '.join(pendientes)}"
 
+    datos_caratula = preguntar_datos_caratula(preguntar)
+
     print("\n--- Perfil reutilizable ---")
-    curso, semestre = preguntar_curso_semestre(preguntar)
+    curso, semestre, curso_texto, _ = _preguntar_curso_semestre_completo(preguntar)
+    datos_caratula["curso"] = curso_texto
     perfil_ruta = PERFILES_DIR / f"{curso}-{semestre}.yaml"
 
     perfil_reutilizable = None
@@ -440,8 +478,12 @@ def entrevistar(
             guardar_perfil(perfil_reutilizable, curso, semestre)
             print(f"Perfil guardado en: {perfil_ruta}")
 
+    requisitos_locales_path = guardar_requisitos_locales(proyecto_id, datos_caratula)
+    perfil_nombre = f"{curso}-{semestre}" if perfil_reutilizable else Path(base_path).stem
+
     return {
         "proyecto_id": proyecto_id,
+        "universidad": perfil_base.universidad,
         "tipo_trabajo": tipo,
         "tema": tema,
         "extension": extension,
@@ -454,7 +496,8 @@ def entrevistar(
         "consigna_path": consigna_path,
         "requisitos_texto": requisitos_texto,
         "perfil_reutilizable": perfil_reutilizable,
-        "perfil_nombre": perfil_ruta.name if perfil_reutilizable else None,
+        "perfil_nombre": perfil_nombre,
+        "requisitos_locales_path": str(requisitos_locales_path),
     }
 
 
@@ -463,6 +506,8 @@ __all__ = [
     "cargar_normativo",
     "guardar_perfil",
     "guardar_consigna",
+    "guardar_requisitos_locales",
+    "cargar_requisitos_locales",
     "generar_resumen",
     "normalizar_curso_semestre",
     "generar_proyecto_id",

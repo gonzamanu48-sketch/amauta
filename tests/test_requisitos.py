@@ -1,3 +1,4 @@
+import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -111,6 +112,9 @@ def make_inputs(
     sangria="",
     permite_ia="si",
     consigna="no",
+    autor="Ana Pérez",
+    docente="Dr. García",
+    fecha_entrega="2024-12-31",
     curso="curso-test",
     semestre="2024-1",
     guardar_perfil="no",
@@ -134,6 +138,9 @@ def make_inputs(
         sangria,        # sangria
         permite_ia,     # permite_ia
         consigna,       # consigna
+        autor,          # autor (solo local)
+        docente,        # docente (solo local)
+        fecha_entrega,  # fecha de entrega (solo local)
         curso,          # curso
         semestre,       # semestre
         guardar_perfil, # guardar perfil
@@ -149,6 +156,7 @@ class TestEntrevistar:
             "6", "es",              # min_fuentes, idioma
             "", "", "", "", "", "", "", "",  # formato (8 vacíos)
             "si", "no",             # permite_ia, consigna
+            "Ana", "Docente", "2024-12-31",  # autor, docente, fecha
             "curso-test", "2024-1", "no"  # curso, semestre, guardar
         ])
         def preguntar(prompt):
@@ -175,6 +183,7 @@ class TestEntrevistar:
             "6", "es",               # min_fuentes, idioma
             "", "", "", "", "", "", "", "",  # formato (8 vacíos)
             "si", "no",              # permite_ia, consigna
+            "Ana", "Docente", "2024-12-31",  # autor, docente, fecha
             "curso-test", "2024-1", "no"  # curso, semestre, guardar
         ])
         def preguntar(prompt):
@@ -247,6 +256,7 @@ class TestEntrevistar:
             "6", "es",               # min_fuentes, idioma
             "", "", "", "", "", "", "", "",  # formato (8 vacíos)
             "si", "no",              # permite_ia, consigna
+            "Ana", "Docente", "2024-12-31",  # autor, docente, fecha
             "curso-test", "2024-1", "no"  # curso, semestre, guardar
         ])
         def preguntar(prompt):
@@ -335,9 +345,41 @@ class TestEntrevistar:
              patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
             resultado = entrevistar(preguntar, confirmar)
 
-        assert resultado["perfil_nombre"] == "curso-con-espacios-2024-1.yaml"
+        assert resultado["perfil_nombre"] == "curso-con-espacios-2024-1"
         assert " " not in resultado["perfil_nombre"]
+        assert ".yaml" not in resultado["perfil_nombre"]
         assert "Curso" not in resultado["perfil_nombre"]
+
+    def test_usa_proyecto_id_recibido_y_guarda_caratula_solo_en_local(self, temp_dirs):
+        proyecto_id = "20240101-120000-abcd"
+        inputs = make_inputs()
+        def preguntar(prompt):
+            return next(inputs)
+        def confirmar(prompt):
+            if "Guardar perfil" in prompt:
+                return False
+            return True
+
+        with patch("amauta.agentes.requisitos.NORMAS_BASE_PATH", NORMAS_BASE_PATH), \
+             patch("amauta.agentes.requisitos.PROYECTOS_DIR", temp_dirs.proyectos), \
+             patch("amauta.agentes.requisitos.PERFILES_DIR", temp_dirs.perfiles):
+            resultado = entrevistar(preguntar, confirmar, proyecto_id=proyecto_id)
+
+        assert resultado["proyecto_id"] == proyecto_id
+        assert resultado["perfil_nombre"] == "una-puno-base"
+        assert resultado["universidad"] == "Universidad Nacional del Altiplano de Puno"
+
+        ruta = temp_dirs.proyectos / proyecto_id / "requisitos.json"
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+        assert datos == {
+            "autor": "Ana Pérez",
+            "docente": "Dr. García",
+            "fecha_entrega": "2024-12-31",
+            "curso": "curso-test",
+        }
+        assert "Ana Pérez" not in resultado["requisitos_texto"]
+        assert "Dr. García" not in resultado["requisitos_texto"]
+        assert "datos_caratula" not in resultado
 
 
 class TestGuardarConsigna:

@@ -180,6 +180,86 @@ def test_gemini_llamar_429_reintenta():
         mock_sleep.assert_called_once()
 
 
+def _proveedor_prueba(nombre="nvidia", base_url="https://api.test/v1"):
+    from amauta.llm.router import ProveedorLLM
+
+    proveedor = ProveedorLLM({
+        "nombre": nombre,
+        "base_url": base_url,
+        "api_key_env": f"{nombre.upper()}_API_KEY",
+        "modelos": [{
+            "nombre": "modelo-x",
+            "tarea": ["esquema"],
+            "temperature": 0.1,
+            "max_tokens": 100,
+        }],
+    })
+    proveedor.api_key = "test-key"
+    return proveedor
+
+
+def _respuesta_openai_ok(texto="respuesta ok"):
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {
+        "choices": [{"message": {"content": texto}}],
+        "usage": {"total_tokens": 3},
+    }
+    return resp
+
+
+@pytest.mark.parametrize("nombre", ["nvidia", "gemini"])
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("timeout"), httpx.ConnectError("sin red")])
+def test_llamar_proveedor_envuelve_timeout_y_red(nombre, error):
+    proveedor = _proveedor_prueba(nombre=nombre)
+    with patch("httpx.Client.post", side_effect=error):
+        with pytest.raises(LLMError) as exc:
+            _llamar_proveedor(
+                proveedor, "modelo-x", [{"role": "user", "content": "hola"}],
+                0.1, 100, 1.0,
+            )
+    assert exc.value.__cause__ is error
+    assert exc.value.proveedor == nombre
+    assert exc.value.codigo == (408 if isinstance(error, httpx.TimeoutException) else None)
+    assert "test-key" not in str(exc.value)
+
+
+def test_llamar_timeout_pasa_al_siguiente_proveedor(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    nvidia = _proveedor_prueba("nvidia", "https://nvidia.test/v1")
+    groq = _proveedor_prueba("groq", "https://groq.test/v1")
+    with patch("amauta.llm.router.cargar_config", return_value=[nvidia, groq]), \
+         patch("amauta.llm.router.obtener_timeout_tarea", return_value=1.0), \
+         patch("amauta.llm.router.time.sleep") as mock_sleep, \
+         patch.object(
+             httpx.Client, "post",
+             side_effect=[httpx.ReadTimeout("timeout"), httpx.ReadTimeout("timeout"), _respuesta_openai_ok()],
+         ) as mock_post:
+        resultado = llamar("esquema", [{"role": "user", "content": "hola"}], "test-fallback")
+
+    assert resultado == "respuesta ok"
+    assert mock_post.call_count == 3
+    mock_sleep.assert_called_once()
+
+
+def test_llamar_error_red_pasa_al_siguiente_proveedor_sin_reintentar(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    nvidia = _proveedor_prueba("nvidia", "https://nvidia.test/v1")
+    groq = _proveedor_prueba("groq", "https://groq.test/v1")
+    with patch("amauta.llm.router.cargar_config", return_value=[nvidia, groq]), \
+         patch("amauta.llm.router.obtener_timeout_tarea", return_value=1.0), \
+         patch("amauta.llm.router.time.sleep") as mock_sleep, \
+         patch.object(
+             httpx.Client, "post",
+             side_effect=[httpx.ConnectError("sin red"), _respuesta_openai_ok()],
+         ) as mock_post:
+        resultado = llamar("esquema", [{"role": "user", "content": "hola"}], "test-fallback-red")
+
+    assert resultado == "respuesta ok"
+    assert mock_post.call_count == 2
+    mock_sleep.assert_not_called()
+
+
 def test_router_log_no_contiene_prompt_ni_respuesta():
     """Verifica que el log del router no guarda prompt ni respuesta completa."""
     with tempfile.TemporaryDirectory() as tmpdir:

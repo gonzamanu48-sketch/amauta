@@ -2,14 +2,14 @@
 
 > Pega este archivo al inicio de cada chat con Claude. OpenCode lo actualiza al final de cada sesión.
 
-**Última actualización:** 2026-12-16
-**Fase actual:** 7 — Anonimizador + CLI + Integración ✓
+**Última actualización:** 2026-12-28
+**Fase actual:** Integración en curso — Tanda A ✓; Fases 5-7 incompletas
 **Alcance:** solo monografía universitaria APA 7
 
 ## Resumen de relevo
 - **Líder:** Claude (arquitectura, fichas APA 7, revisión) | **Constructor:** OpenCode (implementación, tests)
-- **Bloqueos:** Ninguno técnico. Pendiente inputs de Manuel (ver abajo).
-- **Siguiente paso:** Fase 8 — Prueba real (1 monografía completa revisada por Manuel y Claude).
+- **Bloqueos:** 1 fallo preexistente en test de investigador (ver abajo). Pendiente inputs de Manuel.
+- **Siguiente paso:** Tanda B — conectar nodos reales de privacidad y normativo al grafo.
 
 ## Decisiones cerradas (no reabrir sin motivo)
 - LangGraph · GPT Researcher + STORM (como nodos) · Quarto + apaquarto + CSL APA 7 · carátula institucional con docxtpl
@@ -30,10 +30,16 @@
 - [x] **3c. Agente Requisitos:** entrevista inicial para recoger requisitos del usuario (cargar_normativo, entrevistar, guardar_perfil/consigna, normalizar_curso_semestre, 17 tests)
 - [x] **4a. Esquema STORM propio:** 3 llamadas LLM (perspectivas, preguntas, esquema), validación JSON + rango capítulos, mock router para tests, 126 tests totales
 - [x] **4b. Investigador:** búsqueda por palabras clave (Crossref, OpenAlex, S2), consultas LLM, deduplicación DOI/título, filtro completitud, relevancia por lotes, 2 rondas máx., 175 tests totales pasan
-- [x] **5. Redactor + Crítico:** plan → redacción → evaluación por criterios → similitud (config/redaccion.yaml, prompts, citas.py, redactor.py, critico.py, tests, grafo integrado, 230 tests pasan)
-- [x] **6. Maquetador:** apaquarto en español, carátula institucional con docxtpl, índice, logos, PDF via Word (qmd.py, caratula.py, maquetar.py, tests, 269 tests totales)
-- [x] **7. Anonimizador + CLI:** Presidio + spaCy ida y vuelta + test de fuga (anonimizador.py, tests, 18 tests), CLI Typer (nueva, continuar, estado, demo, verificar), integración completa con mocks
+- [ ] **5. Redactor + Crítico:** módulos y tests base existen; falta integrarlos a los nodos (Tanda C)
+- [ ] **6. Maquetador:** módulos y tests base existen; falta conectarlo al nodo maquetador (Tanda D)
+- [ ] **7. Anonimizador + CLI:** Tanda A corrigió CLI/requisitos/router; falta conectar Presidio al grafo (Tanda B)
 - [ ] **8. Prueba real:** 1 monografía completa revisada por Manuel y Claude
+
+## Integración pendiente (auditoría 2026-12-28)
+- [x] Tanda A: `.gitignore`, contrato `nueva↔requisitos` (un ID, perfil sin `.yaml`, datos de carátula solo en `proyectos/<id>/requisitos.json`), `Command(resume=...)` con `continuar` interactivo, `demo` eliminado, fallback del router ante timeout/red, test CLI con SQLite real.
+- [ ] Tanda B: conectar anonimizador Presidio reversible, normativo real y desanonimización; nodos LLM solo leen `texto_anonimizado`.
+- [ ] Tanda C: alinear capítulos/esquema entre perfiles, investigador y redactor; corregir crítico (fuentes por sección, feedback, tope 2 vueltas).
+- [ ] Tanda D: conectar QMD, carátula, exportación y maquetación/entrega; E2E real.
 
 ## Por discutir más adelante (no implementar)
 - Imágenes buscadas o generadas por IA (se decide al llegar a la Fase 6, con otra IA)
@@ -58,12 +64,13 @@
 - Fase 3c completa: src/amauta/agentes/requisitos.py (cargar_normativo, entrevistar, guardar_perfil/consigna, normalizar_curso_semestre), tests/test_requisitos.py (17 tests), grafo.py nodos requisitos/aprobar_requisitos funcionales, 126 tests totales pasan
 - Fase 4a completa: src/amauta/agentes/storm.py (perspectivas, preguntas, esquema 3 llamadas LLM, validación JSON, rango capítulos, mock router), config/modelos.yaml (límites 3 llamadas/intento, 2 intentos), grafo.py nodo storm_preescritura funcional, 126 tests totales pasan
 - Fase 4b completa: config/investigacion.yaml, src/amauta/agentes/prompts/investigador_consultas.md, src/amauta/agentes/prompts/investigador_relevancia.md, src/amauta/agentes/investigador.py (generar_consultas, buscar, deduplicar, filtrar_completas, puntuar_relevancia, investigar_capitulo, nodo_investigador), tests/test_investigador.py (23 tests), 175 tests totales pasan
-- Fase 5 completa: config/redaccion.yaml, src/amauta/agentes/prompts/redactor_plan.md, redactor_texto.md, critico_criterios.md, src/amauta/agentes/citas.py (extraer_claves, validar_claves, contar_palabras, similitud, citas_por_parrafo), src/amauta/agentes/redactor.py (preparar_fuentes, plan, redactar, redactar_seccion, nodo_redactor), src/amauta/agentes/critico.py (capa_codigo, capa_llm, evaluar, nodo_critico), tests/test_citas.py (28 tests), tests/test_redactor.py (11 tests), tests/test_critico.py (14 tests), grafo.py nodos redactor/critico integrados, 230 tests totales pasan
-- Fase 6 completa: src/amauta/render/qmd.py (construir_qmd, guardar_qmd), src/amauta/render/caratula.py (generar_caratula con docxtpl + provisional), src/amauta/render/maquetar.py (renderizar_cuerpo, unir_caratula_cuerpo, a_pdf, maquetar_completo), tests/test_render_qmd.py (8 tests), tests/test_render_caratula.py (4 tests), tests/test_render_maquetar.py (2 tests), 246 tests totales pasan
-- Fase 7 completa: src/amauta/privacidad/anonimizador.py (Presidio + spaCy es_core_news_sm, regex DNI/código estudiante, instituciones protegidas), tests/test_anonimizador.py (18 tests), CLI Typer en __main__.py (nueva, continuar, estado, demo, verificar), tests/test_cli.py (5 tests), test_integracion_completa.py (1 test skip en Windows), 269 tests totales pasan
+- Fase 5 (módulos base): config/redaccion.yaml, prompts redactor/critico, citas.py, redactor.py, critico.py, tests/test_citas.py, test_redactor.py, test_critico.py; falta integración real a nodos
+- Fase 6 (módulos base): render/qmd.py, caratula.py, maquetar.py y sus tests; falta conexión al nodo maquetador
+- Fase 7 (parcial): privacidad/anonimizador.py y tests; CLI Typer (nueva, continuar, estado, verificar); Tanda A corrigió contrato y resume
 
 ## Problemas abiertos
-- (ninguno)
+- 1 fallo preexistente: `tests/test_investigador.py::TestNivelLectura::test_nivel_lectura_resumen_o_metadatos` (no tocado en Tanda A)
+- Tanda A: 276 passed, 1 failed (preexistente), 1 skipped, 2 deselected
 
 ## Siguiente paso exacto
-Fase 8. Prueba real (1 monografía completa con tema real, revisada por Manuel y Claude).
+Tanda B: conectar anonimizador Presidio reversible, normativo real y desanonimización en `grafo.py`; después Tanda C (capítulos/crítico) y Tanda D (maquetación/E2E).

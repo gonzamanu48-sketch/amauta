@@ -7,7 +7,6 @@ from typing import Optional
 
 import typer
 from rich.console import Console
-from rich.prompt import Prompt, Confirm
 from rich.table import Table
 from rich.panel import Panel
 
@@ -49,9 +48,27 @@ def _cargar_estado(proyecto_id: str) -> EstadoMonografia:
     return estado
 
 
-def _guardar_estado(estado: EstadoMonografia):
-    """Guarda el estado actual (se hace automáticamente por LangGraph)."""
-    pass  # LangGraph guarda automáticamente en cada paso
+def _preguntar(prompt: str) -> str:
+    return console.input(prompt, markup=False)
+
+
+def _confirmar(prompt: str) -> bool:
+    if "si/no" not in prompt.lower():
+        prompt = f"{prompt.rstrip()} (si/no): "
+    while True:
+        respuesta = _preguntar(prompt).strip().lower()
+        if respuesta in {"si", "sí", "s", "y", "yes"}:
+            return True
+        if respuesta in {"no", "n"}:
+            return False
+        console.print("Responda si o no.")
+
+
+def _estado_desde_grafo(grafo, config: dict) -> Optional[EstadoMonografia]:
+    valores = grafo.get_state(config).values
+    if not valores:
+        return None
+    return EstadoMonografia(**valores)
 
 
 def _mostrar_resumen_requisitos(estado: EstadoMonografia):
@@ -130,137 +147,108 @@ def nueva(
     proyecto_id: Optional[str] = typer.Option(None, "--id", "-i", help="ID del proyecto (auto si no se da)"),
 ):
     """Crea un proyecto nuevo y lanza la entrevista de Requisitos."""
-    from .agentes.requisitos import entrevistar, cargar_normativo, generar_proyecto_id
-    
+    from .agentes.requisitos import entrevistar, generar_proyecto_id
+
     if proyecto_id is None:
         proyecto_id = generar_proyecto_id()
-    
+
     console.print(Panel(f"🆕 Nuevo proyecto: [bold]{proyecto_id}[/bold]", border_style="green"))
-    
-    # Cargar normativo base
-    console.print("📚 Cargando normativo base...")
-    try:
-        perfil = cargar_normativo("normas")
-    except Exception as e:
-        console.print(f"[red]Error cargando normativo: {e}[/red]")
-        raise typer.Exit(1)
-    
-    # Entrevista de requisitos
     console.print("\n📝 Entrevista de requisitos\n")
+
     try:
-        requisitos_dict = entrevistar(perfil, console)
+        requisitos_dict = entrevistar(_preguntar, _confirmar, proyecto_id=proyecto_id)
     except KeyboardInterrupt:
         console.print("\n[yellow]Entrevista cancelada por el usuario[/yellow]")
         raise typer.Exit(1)
     except Exception as e:
         console.print(f"[red]Error en entrevista: {e}[/red]")
         raise typer.Exit(1)
-    
-    # Guardar requisitos y crear estado inicial
-    from .state import EstadoMonografia
-    from .grafo import construir_grafo
-    
+
     estado = EstadoMonografia(
         proyecto_id=proyecto_id,
         tema=requisitos_dict["tema"],
         universidad=requisitos_dict["universidad"],
-        perfil=requisitos_dict["perfil"],
-        requisitos=requisitos_dict["requisitos"],
-        archivos_adjuntos=requisitos_dict.get("archivos_adjuntos", []),
+        perfil=requisitos_dict["perfil_nombre"],
+        requisitos=requisitos_dict["requisitos_texto"],
         permite_ia=requisitos_dict.get("permite_ia", "desconocido"),
+        ia_decision=requisitos_dict.get("ia_decision"),
     )
-    
-    # Guardar perfil y consigna
-    from .agentes.requisitos import guardar_perfil, guardar_consigna
-    guardar_perfil(proyecto_id, perfil)
-    guardar_consigna(proyecto_id, requisitos_dict["consigna"])
-    
-    # Iniciar grafo
+
     grafo, conn = construir_grafo(proyecto_id)
     config = {"configurable": {"thread_id": proyecto_id}}
-    
-    # Ejecutar hasta primera pausa (requisitos)
-    estado = grafo.invoke(estado.model_dump(), config=config)
-    estado = EstadoMonografia(**estado)
-    cerrar(conn)
-    
-    # Mostrar resumen y pedir aprobación
-    console.print("\n" + "="*50)
-    _mostrar_resumen_requisitos(estado)
-    console.print("\n")
-    
-    if Confirm.ask("¿Aprueba los requisitos?", default=True):
-        # Reanudar grafo con aprobación
-        grafo, conn = construir_grafo(proyecto_id)
-        config = {"configurable": {"thread_id": proyecto_id}}
-        estado = grafo.invoke(
-            {"accion": "aprobar", "feedback": "Aprobado por usuario"},
-            config=config
-        )
-        estado = EstadoMonografia(**estado)
+    try:
+        grafo.invoke(estado.model_dump(), config=config)
+        estado_actual = _estado_desde_grafo(grafo, config) or estado
+    except Exception as e:
+        console.print(f"[red]Error al iniciar el grafo: {e}[/red]")
+        raise typer.Exit(1)
+    finally:
         cerrar(conn)
-        console.print("[green]✅ Requisitos aprobados. Ejecute 'amauta continuar' para seguir.[/green]")
-    else:
-        feedback = Prompt.ask("Feedback para ajustar requisitos")
-        grafo, conn = construir_grafo(proyecto_id)
-        config = {"configurable": {"thread_id": proyecto_id}}
-        estado = grafo.invoke(
-            {"accion": "rechazar", "feedback": feedback},
-            config=config
-        )
-        estado = EstadoMonografia(**estado)
-        cerrar(conn)
-        console.print("[yellow]↩️ Requisitos rechazados. Ejecute 'amauta nueva' para reintentar.[/yellow]")
+
+    console.print("\n" + "=" * 50)
+    _mostrar_resumen_requisitos(estado_actual)
+    console.print(
+        f"\n⏸ Pausa 1: requisitos pendientes. "
+        f"Ejecute 'uv run python -m amauta continuar {proyecto_id}' para revisar y aprobar."
+    )
 
 
 @app.command()
 def continuar(
     proyecto_id: str = typer.Argument(..., help="ID del proyecto a continuar"),
 ):
-    """Retoma el proyecto desde el último checkpoint."""
+    """Retoma el proyecto desde el último checkpoint y pide aprobación."""
+    from langgraph.types import Command
+
     console.print(Panel(f"▶️ Continuando proyecto: [bold]{proyecto_id}[/bold]", border_style="blue"))
-    
+
     grafo, conn = construir_grafo(proyecto_id)
     config = {"configurable": {"thread_id": proyecto_id}}
-    
-    # Obtener estado actual
-    estado_dict = grafo.get_state(config).values
-    if not estado_dict:
-        console.print("[red]No hay estado guardado para este proyecto[/red]")
+    try:
+        estado = _estado_desde_grafo(grafo, config)
+        if estado is None:
+            console.print("[red]No hay estado guardado para este proyecto[/red]")
+            raise typer.Exit(1)
+
+        if estado.requisitos_aprobados and estado.esquema_aprobado and estado.fuentes_aprobadas:
+            console.print("[green]✅ Proyecto completado. Ejecute 'amauta estado' para ver detalles.[/green]")
+            return
+
+        if not estado.requisitos_aprobados:
+            console.print("📍 Pausa: Requisitos pendientes")
+            _mostrar_resumen_requisitos(estado)
+            aprobar = _confirmar("¿Aprueba los requisitos?")
+            feedback = "Aprobado por usuario" if aprobar else _preguntar("Feedback para ajustar requisitos: ")
+            respuesta = {"accion": "aprobar" if aprobar else "rechazar", "feedback": feedback}
+        elif not estado.esquema_aprobado:
+            console.print("📍 Pausa: Esquema pendiente")
+            _mostrar_resumen_esquema(estado)
+            aprobar = _confirmar("¿Aprueba el esquema?")
+            feedback = "Aprobado por usuario" if aprobar else _preguntar("Feedback para ajustar el esquema: ")
+            respuesta = {"accion": "aprobar" if aprobar else "rechazar", "feedback": feedback}
+        elif not estado.fuentes_aprobadas:
+            console.print("📍 Pausa: Fuentes pendientes")
+            _mostrar_resumen_fuentes(estado)
+            aprobar = _confirmar("¿Aprueba las fuentes?")
+            feedback = "Aprobado por usuario" if aprobar else _preguntar("Feedback para ajustar las fuentes: ")
+            respuesta = {"accion": "aprobar" if aprobar else "rechazar", "feedback": feedback}
+        else:
+            console.print("[green]✅ Proyecto completado. Ejecute 'amauta estado' para ver detalles.[/green]")
+            return
+
+        resultado = grafo.invoke(Command(resume=respuesta), config=config)
+        estado_nuevo = _estado_desde_grafo(grafo, config)
+
+        if "__interrupt__" in resultado:
+            pregunta = resultado["__interrupt__"][0].value.get("pregunta", "Aprobación pendiente")
+            console.print(f"\n⏸ Pausa: {pregunta}")
+            console.print(f"Ejecute 'uv run python -m amauta continuar {proyecto_id}' para revisar y aprobar.")
+        elif estado_nuevo and estado_nuevo.fuentes_aprobadas and estado_nuevo.docx_path:
+            console.print(f"[green]✅ Proyecto completado. DOCX: {estado_nuevo.docx_path}[/green]")
+        else:
+            console.print("[green]✅ Aprobación registrada. Ejecute 'amauta estado' para ver progreso.[/green]")
+    finally:
         cerrar(conn)
-        raise typer.Exit(1)
-    
-    estado = EstadoMonografia(**estado_dict)
-    
-    # Determinar en qué pausa estamos
-    if not estado.requisitos_aprobados:
-        console.print("📍 Pausa: Requisitos pendientes")
-        _mostrar_resumen_requisitos(EstadoMonografia(**estado_dict))
-    elif not estado.esquema_aprobado:
-        console.print("📍 Pausa: Esquema pendiente")
-        _mostrar_resumen_esquema(EstadoMonografia(**estado_dict))
-    elif not estado.fuentes_aprobadas:
-        console.print("📍 Pausa: Fuentes pendientes")
-        _mostrar_resumen_fuentes(EstadoMonografia(**estado_dict))
-    else:
-        console.print("[green]✅ Proyecto completado. Ejecute 'amauta estado' para ver detalles.[/green]")
-        cerrar(conn)
-        return
-    
-    # Reanudar grafo (simula aprobación automática para demo)
-    console.print("\n[dim]En modo interactivo, aquí pediría aprobación. En demo, auto-apruebo.[/dim]\n")
-    
-    if not estado.requisitos_aprobados:
-        estado = grafo.invoke({"accion": "aprobar", "feedback": "Auto-aprobado demo"}, config=config)
-    elif not estado.esquema_aprobado:
-        estado = grafo.invoke({"accion": "aprobar", "feedback": "Auto-aprobado demo"}, config=config)
-    elif not estado.fuentes_aprobadas:
-        estado = grafo.invoke({"accion": "aprobar", "feedback": "Auto-aprobado demo"}, config=config)
-    
-    estado = EstadoMonografia(**estado)
-    cerrar(conn)
-    
-    console.print("[green]✅ Continuación completada. Ejecute 'amauta estado' para ver progreso.[/green]")
 
 
 @app.command()
@@ -318,104 +306,6 @@ def estado(
         console.print(f"\n📄 DOCX: {estado.docx_path}")
     if estado.pdf_path:
         console.print(f"📄 PDF: {estado.pdf_path}")
-
-
-@app.command()
-def demo(
-    tema: str = typer.Option("Lixiviación de cobre en minerales oxidados", "--tema", "-t", help="Tema de la monografía demo"),
-    proyecto_id: Optional[str] = typer.Option(None, "--id", "-i", help="ID del proyecto demo (auto si no se da)"),
-):
-    """Ejecuta una demo completa sin red (mocks) para probar el pipeline completo."""
-    from .agentes.requisitos import generar_proyecto_id
-    
-    if proyecto_id is None:
-        proyecto_id = f"demo-{generar_proyecto_id()}"
-    
-    console.print(Panel(f"[DEMO] Demo: [bold]{tema}[/bold] (ID: {proyecto_id})", border_style="magenta"))
-    console.print("[dim]Modo demo: sin llamadas reales a LLM ni APIs externas[/dim]\n")
-    
-    # Configurar mocks globales para demo
-    import os
-    os.environ["DEMO_MODE"] = "1"
-    
-    from .agentes.requisitos import cargar_normativo, entrevistar, guardar_perfil, guardar_consigna
-    from .state import EstadoMonografia
-    from .grafo import construir_grafo
-    
-    # Cargar normativo
-    console.print("[LIBRO] Cargando normativo base...")
-    from amauta.agentes.requisitos import NORMAS_BASE_PATH
-    perfil = cargar_normativo(NORMAS_BASE_PATH)
-    
-    # Entrevista simulada
-    requisitos_dict = {
-        "tema": tema,
-        "universidad": "Universidad Nacional del Altiplano de Puno",
-        "perfil": "una-puno-base",
-        "requisitos": f"Monografía sobre {tema} siguiendo normas APA 7",
-        "autor": "Estudiante Demo",
-        "curso": "Metodología de la Investigación",
-        "docente": "Dr. Demo",
-        "fecha_entrega": "2024-12-31",
-        "permite_ia": "sí",
-        "consigna": f"Elabore una monografía sobre {tema}",
-        "archivos_adjuntos": [],
-    }
-    
-    # Estado inicial
-    estado = EstadoMonografia(
-        proyecto_id=proyecto_id,
-        tema=tema,
-        universidad=requisitos_dict["universidad"],
-        perfil=requisitos_dict["perfil"],
-        requisitos=requisitos_dict["requisitos"],
-        archivos_adjuntos=[],
-        permite_ia="sí",
-    )
-    
-    guardar_perfil(perfil, "Metodología de la Investigación", "2024-2")
-    guardar_consigna(proyecto_id, requisitos_dict["consigna"])
-    
-    # Ejecutar grafo completo con mocks
-    console.print("\n[INICIO] Ejecutando pipeline completo (con mocks)...\n")
-    
-    grafo, conn = construir_grafo(proyecto_id)
-    config = {"configurable": {"thread_id": proyecto_id}}
-    
-    # Configurar mocks para LLM y APIs
-    import os
-    os.environ["MOCK_MODE"] = "1"
-    
-    # Ejecutar hasta el final (en demo auto-aprobamos todo)
-    estado = grafo.invoke(estado.model_dump(), config=config)
-    estado = EstadoMonografia(**estado)
-    
-    # Auto-aprobar pausas
-    for pausa in ["requisitos", "esquema", "fuentes"]:
-        if pausa == "requisitos" and not estado.requisitos_aprobados:
-            estado = grafo.invoke({"accion": "aprobar", "feedback": "Demo auto-aprobado"}, config=config)
-            estado = EstadoMonografia(**estado)
-        elif pausa == "esquema" and not estado.esquema_aprobado:
-            estado = grafo.invoke({"accion": "aprobar", "feedback": "Demo auto-aprobado"}, config=config)
-            estado = EstadoMonografia(**estado)
-        elif pausa == "fuentes" and not estado.fuentes_aprobadas:
-            estado = grafo.invoke({"accion": "aprobar", "feedback": "Demo auto-aprobado"}, config=config)
-            estado = EstadoMonografia(**estado)
-    
-    # Verificar resultado
-    estado = grafo.get_state({"configurable": {"thread_id": proyecto_id}}).values
-    estado = EstadoMonografia(**estado)
-    
-    cerrar(conn)
-    
-    if estado.docx_path:
-        console.print(f"\n[green][OK] Demo completada![/green]")
-        console.print(f"[DOC] DOCX: {estado.docx_path}")
-        if estado.pdf_path:
-            console.print(f"[DOC] PDF: {estado.pdf_path}")
-        console.print(f"[GRAFICO] Informe: {estado.informe_path}")
-    else:
-        console.print("\n[yellow][AVISO] Demo completada pero sin DOCX final (revisar logs)[/yellow]")
 
 
 @app.command()

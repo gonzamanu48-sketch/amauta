@@ -31,20 +31,13 @@ uv run python verificar_conexion.py
 ### Modo interactivo (recomendado)
 
 ```powershell
-# 1. Crear proyecto nuevo (lanza entrevista de requisitos)
+# 1. Crear proyecto nuevo (lanza la entrevista y se detiene en la pausa de requisitos)
 uv run python -m amauta nueva
 
-# 2. Cuando pida aprobación de requisitos, edita o confirma
-# 3. Cuando pida aprobación de esquema, edita o confirma
-# 4. Cuando pida aprobación de fuentes, revisa y confirma
-# 5. El bot genera el DOCX + PDF en proyectos/<id>/entrega/
-```
+# 2. Revisar y aprobar cada pausa con el ID del proyecto
+uv run python -m amauta continuar <proyecto_id>
 
-### Modo demo (pipeline completo sin red, con mocks)
-
-```powershell
-uv run python -m amauta demo --tema "Lixiviación de cobre" --id demo-001
-# Genera monografía completa en proyectos/demo-001/entrega/
+# 3. El bot genera el DOCX + PDF en proyectos/<id>/entrega/
 ```
 
 ### Consultar estado
@@ -127,7 +120,7 @@ uv run pytest tests/test_anonimizador.py -v
 
 ```
 src/amauta/
-├── __main__.py           # CLI (nueva, continuar, estado, demo, verificar)
+├── __main__.py           # CLI (nueva, continuar, estado, verificar)
 ├── grafo.py              # LangGraph 14 nodos + 3 interrupts + SQLite checkpoint
 ├── state.py              # Pydantic models (EstadoMonografia, FuenteVerificada, SeccionRedactada)
 ├── llm/

@@ -5,9 +5,16 @@ from pathlib import Path
 import tempfile
 import os
 
+from langgraph.types import Command
+
 from amauta.grafo import construir_grafo, cerrar
 from amauta.state import EstadoMonografia
-from amauta.agentes.requisitos import cargar_normativo, guardar_perfil, guardar_consigna
+from amauta.agentes.requisitos import (
+    NORMAS_BASE_PATH,
+    cargar_normativo,
+    guardar_consigna,
+    guardar_requisitos_locales,
+)
 
 
 class TestIntegracionCompleta:
@@ -70,7 +77,7 @@ class TestIntegracionCompleta:
         
         try:
             # Cargar normativo
-            perfil = cargar_normativo("normas")
+            perfil = cargar_normativo(NORMAS_BASE_PATH)
             
             # Datos de requisitos simulados
             requisitos_dict = {
@@ -98,14 +105,15 @@ class TestIntegracionCompleta:
                 permite_ia="sí",
             )
             
-            from amauta.agentes.requisitos import guardar_perfil, guardar_consigna
-            guardar_perfil(proyecto_id, perfil)
+            guardar_requisitos_locales(proyecto_id, {
+                "autor": requisitos_dict["autor"],
+                "curso": requisitos_dict["curso"],
+                "docente": requisitos_dict["docente"],
+                "fecha_entrega": requisitos_dict["fecha_entrega"],
+            })
             guardar_consigna(proyecto_id, requisitos_dict["consigna"])
             
             # Configurar mocks para LLM y APIs
-            os.environ["MOCK_MODE"] = "1"
-            os.environ["DEMO_MODE"] = "1"
-            
             # Construir grafo
             grafo, conn = construir_grafo(proyecto_id)
             config = {"configurable": {"thread_id": proyecto_id}}
@@ -221,19 +229,19 @@ class TestIntegracionCompleta:
                 assert "__interrupt__" in estado or estado.get("requisitos_aprobados") is not None
                 
                 # Auto-aprobar requisitos
-                estado = grafo.invoke({"accion": "aprobar", "feedback": "OK"}, config=config)
+                estado = grafo.invoke(Command(resume={"accion": "aprobar", "feedback": "OK"}), config=config)
                 
                 # Verificar que llegamos a pausa de esquema
                 assert "__interrupt__" in estado or estado.get("esquema_aprobado") is not None
                 
                 # Auto-aprobar esquema
-                estado = grafo.invoke({"accion": "aprobar", "feedback": "OK"}, config=config)
+                estado = grafo.invoke(Command(resume={"accion": "aprobar", "feedback": "OK"}), config=config)
                 
                 # Verificar que llegamos a pausa de fuentes
                 assert "__interrupt__" in estado or estado.get("fuentes_aprobadas") is not None
                 
                 # Auto-aprobar fuentes
-                estado = grafo.invoke({"accion": "aprobar", "feedback": "OK"}, config=config)
+                estado = grafo.invoke(Command(resume={"accion": "aprobar", "feedback": "OK"}), config=config)
                 
                 # Verificar estado final
                 estado_final = grafo.get_state({"configurable": {"thread_id": "test-integracion-001"}}).values
@@ -259,41 +267,3 @@ class TestIntegracionCompleta:
         
         finally:
             os.chdir(old_cwd)
-
-
-class TestDemoGeneraDocx:
-    """Test que el comando demo genera un DOCX real."""
-    
-    @pytest.mark.skip(reason="Requiere Quarto y Word instalados; ejecutar manualmente")
-    def test_demo_genera_docx_real(self, tmp_path):
-        """Ejecuta demo real y verifica que genera DOCX."""
-        from amauta.__main__ import app
-        from typer.testing import CliRunner
-        
-        runner = CliRunner()
-        with patch("amauta.__main__.construir_grafo") as mock_grafo, \
-             patch("amauta.__main__.cerrar"), \
-             patch("amauta.agentes.requisitos.cargar_normativo"), \
-             patch("amauta.agentes.requisitos.guardar_perfil"), \
-             patch.dict(os.environ, {"MOCK_MODE": "1"}):
-            
-            mock_grafo_instance = MagicMock()
-            mock_grafo_instance.get_state.return_value.values = {
-                "proyecto_id": "demo-test-real",
-                "tema": "Test Real",
-                "docx_path": str(tmp_path / "demo-test-real" / "monografia.docx"),
-                "pdf_path": str(tmp_path / "demo-test-real" / "monografia.pdf"),
-                "informe_path": str(tmp_path / "demo-test-real" / "informe.md"),
-            }
-            mock_grafo_instance.invoke.return_value = {
-                "proyecto_id": "demo-test-real",
-                "tema": "Test Real",
-                "docx_path": str(tmp_path / "demo-test-real" / "monografia.docx"),
-            }
-            mock_grafo.return_value = (mock_grafo_instance, MagicMock())
-            
-            runner = CliRunner()
-            result = runner.invoke(app, ["demo", "--tema", "Test Real", "--id", "demo-test-real"])
-            
-            assert result.exit_code == 0
-            assert "Demo completada" in result.output
