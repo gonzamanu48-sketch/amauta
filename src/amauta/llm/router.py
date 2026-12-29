@@ -107,9 +107,20 @@ def _llamar_proveedor(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict]
         raise LLMError(f"Error cliente {resp.status_code}", proveedor=proveedor.nombre, codigo=resp.status_code)
     if resp.status_code >= 500:
         raise LLMError(f"Error servidor {resp.status_code}", proveedor=proveedor.nombre, codigo=resp.status_code)
+    if resp.status_code != 200:
+        raise LLMError(f"Error HTTP {resp.status_code}", proveedor=proveedor.nombre, codigo=resp.status_code)
     
     data = resp.json()
-    contenido = data["choices"][0]["message"]["content"]
+    if not isinstance(data, dict) or "choices" not in data or not data["choices"]:
+        raise LLMError(
+            "Respuesta sin choices del proveedor",
+            proveedor=proveedor.nombre,
+            codigo=resp.status_code,
+        )
+    mensaje = data["choices"][0].get("message", {}) or {}
+    contenido = mensaje.get("content", "")
+    if not contenido:
+        raise LLMError("Respuesta vacía del proveedor", proveedor=proveedor.nombre, codigo=resp.status_code)
     tokens = data.get("usage")
     return contenido, tokens
 
@@ -149,9 +160,19 @@ def _llamar_gemini(proveedor: ProveedorLLM, modelo: str, mensajes: list[dict], t
         raise LLMError(f"Error cliente {resp.status_code}", proveedor=proveedor.nombre, codigo=resp.status_code)
     if resp.status_code >= 500:
         raise LLMError(f"Error servidor {resp.status_code}", proveedor=proveedor.nombre, codigo=resp.status_code)
+    if resp.status_code != 200:
+        raise LLMError(f"Error HTTP {resp.status_code}", proveedor=proveedor.nombre, codigo=resp.status_code)
     
     data = resp.json()
-    contenido = data["candidates"][0]["content"]["parts"][0]["text"]
+    if not isinstance(data, dict) or "candidates" not in data or not data["candidates"]:
+        raise LLMError(
+            "Respuesta sin candidates del proveedor",
+            proveedor=proveedor.nombre,
+            codigo=resp.status_code,
+        )
+    contenido = data["candidates"][0].get("content", {}).get("parts", [{}])[0].get("text", "")
+    if not contenido:
+        raise LLMError("Respuesta vacía del proveedor", proveedor=proveedor.nombre, codigo=resp.status_code)
     tokens = data.get("usageMetadata")
     return contenido, tokens
 

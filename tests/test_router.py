@@ -8,7 +8,7 @@ from unittest.mock import patch, MagicMock
 import pytest
 import httpx
 
-from amauta.llm.router import LLMError, llamar, _escribir_log, _llamar_gemini, _llamar_proveedor
+from amauta.llm.router import LLMError, ProveedorLLM, llamar, _escribir_log, _llamar_gemini, _llamar_proveedor
 
 
 def test_log_no_contiene_prompt_ni_respuesta():
@@ -208,6 +208,20 @@ def _respuesta_openai_ok(texto="respuesta ok"):
     return resp
 
 
+def _respuesta_openai_sin_choices():
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {"id": "chatcmpl-test", "object": "chat.completion"}
+    return resp
+
+
+def _respuesta_http_error(status_code, body=None):
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.json.return_value = body or {"error": {"message": f"error {status_code}"}}
+    return resp
+
+
 @pytest.mark.parametrize("nombre", ["nvidia", "gemini"])
 @pytest.mark.parametrize("error", [httpx.ReadTimeout("timeout"), httpx.ConnectError("sin red")])
 def test_llamar_proveedor_envuelve_timeout_y_red(nombre, error):
@@ -254,6 +268,109 @@ def test_llamar_error_red_pasa_al_siguiente_proveedor_sin_reintentar(tmp_path, m
              side_effect=[httpx.ConnectError("sin red"), _respuesta_openai_ok()],
          ) as mock_post:
         resultado = llamar("esquema", [{"role": "user", "content": "hola"}], "test-fallback-red")
+
+    assert resultado == "respuesta ok"
+    assert mock_post.call_count == 2
+    mock_sleep.assert_not_called()
+
+
+def test_llamar_404_pasa_al_siguiente_proveedor(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    nvidia = _proveedor_prueba("nvidia", "https://nvidia.test/v1")
+    groq = _proveedor_prueba("groq", "https://groq.test/v1")
+    with patch("amauta.llm.router.cargar_config", return_value=[nvidia, groq]), \
+         patch("amauta.llm.router.obtener_timeout_tarea", return_value=1.0), \
+         patch("amauta.llm.router.time.sleep") as mock_sleep, \
+         patch.object(
+             httpx.Client, "post",
+             side_effect=[_respuesta_http_error(404), _respuesta_openai_ok()],
+         ) as mock_post:
+        resultado = llamar("esquema", [{"role": "user", "content": "hola"}], "test-404")
+
+    assert resultado == "respuesta ok"
+    assert mock_post.call_count == 2
+    mock_sleep.assert_not_called()
+
+
+def test_llamar_respuesta_sin_choices_pasa_al_siguiente_proveedor(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    nvidia = _proveedor_prueba("nvidia", "https://nvidia.test/v1")
+    groq = _proveedor_prueba("groq", "https://groq.test/v1")
+    with patch("amauta.llm.router.cargar_config", return_value=[nvidia, groq]), \
+         patch("amauta.llm.router.obtener_timeout_tarea", return_value=1.0), \
+         patch("amauta.llm.router.time.sleep") as mock_sleep, \
+         patch.object(
+             httpx.Client, "post",
+             side_effect=[_respuesta_openai_sin_choices(), _respuesta_openai_ok()],
+         ) as mock_post:
+        resultado = llamar("esquema", [{"role": "user", "content": "hola"}], "test-sin-choices")
+
+    assert resultado == "respuesta ok"
+    assert mock_post.call_count == 2
+    mock_sleep.assert_not_called()
+
+
+def test_llamar_500_pasa_al_siguiente_proveedor(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    nvidia = _proveedor_prueba("nvidia", "https://nvidia.test/v1")
+    groq = _proveedor_prueba("groq", "https://groq.test/v1")
+    with patch("amauta.llm.router.cargar_config", return_value=[nvidia, groq]), \
+         patch("amauta.llm.router.obtener_timeout_tarea", return_value=1.0), \
+         patch("amauta.llm.router.time.sleep") as mock_sleep, \
+         patch.object(
+             httpx.Client, "post",
+             side_effect=[_respuesta_http_error(500), _respuesta_openai_ok()],
+         ) as mock_post:
+        resultado = llamar("esquema", [{"role": "user", "content": "hola"}], "test-500")
+
+    assert resultado == "respuesta ok"
+    assert mock_post.call_count == 2
+    mock_sleep.assert_not_called()
+
+
+def test_llamar_401_no_reintenta(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    nvidia = _proveedor_prueba("nvidia", "https://nvidia.test/v1")
+    groq = _proveedor_prueba("groq", "https://groq.test/v1")
+    with patch("amauta.llm.router.cargar_config", return_value=[nvidia, groq]), \
+         patch("amauta.llm.router.obtener_timeout_tarea", return_value=1.0), \
+         patch("amauta.llm.router.time.sleep") as mock_sleep, \
+         patch.object(
+             httpx.Client, "post",
+             side_effect=[_respuesta_http_error(401), _respuesta_openai_ok()],
+         ) as mock_post:
+        resultado = llamar("esquema", [{"role": "user", "content": "hola"}], "test-401")
+
+    assert resultado == "respuesta ok"
+    assert mock_post.call_count == 2
+    mock_sleep.assert_not_called()
+
+
+def test_llamar_gemini_sin_candidates_pasa_al_siguiente_proveedor(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    nvidia = _proveedor_prueba("nvidia", "https://nvidia.test/v1")
+    nvidia.modelos = {}  # sin modelo para esquema, se omite
+
+    gemini = ProveedorLLM({
+        "nombre": "gemini",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "api_key_env": "GEMINI_API_KEY",
+        "modelos": [{"nombre": "gemini-3.5-flash-lite", "tarea": ["esquema"], "temperature": 0.1, "max_tokens": 4096}]
+    })
+    gemini.api_key = "test-key"
+
+    groq = _proveedor_prueba("groq", "https://groq.test/v1")
+    with patch("amauta.llm.router.cargar_config", return_value=[nvidia, gemini, groq]), \
+         patch("amauta.llm.router.obtener_timeout_tarea", return_value=1.0), \
+         patch("amauta.llm.router.time.sleep") as mock_sleep, \
+         patch.object(
+             httpx.Client, "post",
+             side_effect=[
+                 MagicMock(status_code=200, json=lambda: {}),
+                 _respuesta_openai_ok(),
+             ],
+         ) as mock_post:
+        resultado = llamar("esquema", [{"role": "user", "content": "hola"}], "test-gemini-sin-candidates")
 
     assert resultado == "respuesta ok"
     assert mock_post.call_count == 2
