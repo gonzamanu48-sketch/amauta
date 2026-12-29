@@ -237,6 +237,33 @@ class TestFuncionesConvenencia:
                 Anonimizador.__init__ = original_init
 
 
+class TestCuajoneNoAnonimizado:
+    def test_no_anonimiza_lugar_ni_terminos_tecnicos(self):
+        anonimizador = Anonimizador("test-cuajone")
+        texto = (
+            "Lixiviación de cobre en la mina Cuajone, Moquegua. El mineral de óxido de cobre se trata "
+            "con ácido sulfúrico; Juan Pérez DNI 12345678."
+        )
+        anon, entidades = anonimizador.anonimizar(texto)
+
+        # Lugares y términos técnicos no deben borrarse
+        assert "Cuajone" in anon
+        assert "Moquegua" in anon
+        assert "óxido de cobre" in anon
+        assert "ácido sulfúrico" in anon
+        assert "mina" in anon
+
+        # Datos personales sí deben ocultarse
+        assert "Juan Pérez" not in anon
+        assert "12345678" not in anon
+        assert "<PERSON_1>" in anon
+        assert "<DNI_1>" in anon
+
+        # Reversible
+        original = anonimizador.desanonimizar(anon)
+        assert original == texto
+
+
 class TestFugaDatos:
     def test_mapa_no_escrito_fuera_proyectos(self):
         """Verifica que el mapa NO se escribe fuera de proyectos/."""

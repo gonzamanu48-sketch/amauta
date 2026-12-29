@@ -160,9 +160,30 @@ class TestPrivacidadNodos:
             universidad="UNA Puno",
             perfil="una-puno-base",
             requisitos=f"Consigna de {NOMBRE}",
-            tema_anonimizado="<PERSON_1> tema",
-            consigna_anonimizada="<PERSON_1> consigna",
-            texto_anonimizado="<PERSON_1> tema",
+        tema_anonimizado="<PERSON_1> tema",
+        consigna_anonimizada="<PERSON_1> consigna",
+        texto_anonimizado="<PERSON_1> tema",
+        fichas_ap7={
+            "introduccion": {
+                "proposito": "Introducción",
+                "debe_llevar": [], "no_debe_llevar": [],
+                "extension": {"min": 1, "max": 2, "unidad": "paginas"},
+                "errores_comunes": [], "criterios": []
+            },
+            "conclusiones": {
+                "proposito": "Conclusiones",
+                "debe_llevar": [], "no_debe_llevar": [],
+                "extension": {"min": 1, "max": 2, "unidad": "paginas"},
+                "errores_comunes": [], "criterios": []
+            },
+        },
+        perfil_institucional={
+            "secciones": [
+                {"nombre": "introduccion", "titulo": "Introducción", "ficha_requerida": "introduccion"},
+                {"nombre": "conclusiones", "titulo": "Conclusiones", "ficha_requerida": "conclusiones"},
+            ]
+        },
+        esquema={"capitulos_desarrollo": []},
         )
         capturado = {}
 

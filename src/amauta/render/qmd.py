@@ -1,7 +1,9 @@
 """Construcción del archivo QMD para Quarto/apaquarto."""
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from pathlib import Path
 import yaml
+
+from amauta.agentes.secciones import armar_orden_secciones
 
 
 def _cargar_perfil(perfil_id: str) -> Dict[str, Any]:
@@ -50,12 +52,35 @@ def _construir_yaml_header(tema: str, perfil: Dict[str, Any], estado: Dict[str, 
     }
 
 
-def _construir_cuerpo_qmd(secciones: Dict[str, Any], orden_secciones: List[str], estado: Dict[str, Any]) -> str:
+def _titulo_seccion(spec: Dict[str, Any], sec_id: str) -> str:
+    """Devuelve el título legible de una sección para el QMD."""
+    if spec.get("titulo"):
+        return spec["titulo"]
+    if sec_id == "introduccion":
+        return "Introducción"
+    if sec_id == "conclusiones":
+        return "Conclusiones"
+    return sec_id.replace("_", " ").capitalize()
+
+
+def _orden_desde_estado(perfil: Dict[str, Any], estado: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Obtiene el orden de secciones: usa el generado en redacción si existe, si no el del perfil."""
+    orden = estado.get("orden_secciones")
+    if orden:
+        return orden
+    if estado.get("esquema"):
+        return armar_orden_secciones(perfil, estado["esquema"])
+    return [{"seccion_id": s.get("nombre"), "titulo": s.get("titulo"), "tipo": s.get("tipo")} for s in perfil.get("secciones", [])]
+
+
+def _construir_cuerpo_qmd(secciones: Dict[str, Any], orden_secciones: List[Dict[str, Any]], estado: Dict[str, Any]) -> str:
     """Construye el cuerpo del QMD con las secciones en orden."""
     lineas = []
     
-    for sec_id in orden_secciones:
-        if sec_id not in secciones:
+    for item in orden_secciones:
+        spec = item if isinstance(item, dict) else {"seccion_id": item, "nombre": item, "titulo": None}
+        sec_id = spec.get("seccion_id") or spec.get("nombre")
+        if not sec_id or sec_id not in secciones:
             continue
         if sec_id == "referencias":
             # Las referencias las genera Quarto/apaquarto automáticamente
@@ -66,15 +91,7 @@ def _construir_cuerpo_qmd(secciones: Dict[str, Any], orden_secciones: List[str],
         if not contenido:
             continue
         
-        # Título de la sección (usar el nombre como título)
-        titulo = sec_id.replace("_", " ").capitalize()
-        if sec_id == "introduccion":
-            titulo = "Introducción"
-        elif sec_id == "conclusiones":
-            titulo = "Conclusiones"
-        elif sec_id.startswith("capitulo") or sec_id.startswith("capítulo"):
-            titulo = sec_id.replace("_", " ").capitalize()
-        
+        titulo = _titulo_seccion(spec, sec_id)
         lineas.append(f"## {titulo}\n")
         lineas.append(contenido)
         lineas.append("")  # línea en blanco entre secciones
@@ -96,7 +113,7 @@ def construir_qmd(estado: Dict[str, Any], perfil_id: str = "una-puno-base") -> s
     perfil = _cargar_perfil(perfil_id)
     tema = estado.get("tema", "Monografía")
     secciones = estado.get("secciones", {})
-    orden_secciones = _obtener_orden_secciones(perfil)
+    orden_secciones = _orden_desde_estado(perfil, estado)
     
     # Header YAML
     yaml_header = _construir_yaml_header(tema, perfil, estado)

@@ -12,6 +12,7 @@ from .citas import (
     contar_palabras, extraer_claves, validar_claves,
     analizar_similitud_seccion, analizar_citas_por_parrafo
 )
+from .secciones import armar_orden_secciones, specs_por_id
 
 
 class EvaluacionCriterio(BaseModel):
@@ -315,6 +316,9 @@ def nodo_critico(estado: EstadoMonografia) -> Dict[str, Any]:
     config = _cargar_config_redaccion()
     max_vueltas = config.get("max_vueltas", 2)
     
+    specs = estado.orden_secciones or armar_orden_secciones(perfil, estado.esquema or {})
+    specs_by_id = specs_por_id(specs)
+    
     informes = {}
     necesitan_reescritura = {}
     vueltas_por_seccion = estado.correcciones or {}
@@ -323,11 +327,18 @@ def nodo_critico(estado: EstadoMonografia) -> Dict[str, Any]:
         if getattr(seccion_data, "aprobada", False):
             continue
         
-        ficha_requerida = None
-        for sec in perfil.get("secciones", []):
-            if sec.get("nombre") == seccion_id:
-                ficha_requerida = sec.get("ficha_requerida")
-                break
+        spec = specs_by_id.get(seccion_id)
+        if spec:
+            ficha_requerida = spec.get("ficha_requerida") or ""
+            clave_capitulo = spec.get("clave_capitulo", seccion_id)
+        else:
+            # Especificación mínima para secciones sin esquema (pruebas unitarias / fallback)
+            ficha_requerida = ""
+            clave_capitulo = seccion_id
+            for sec in perfil.get("secciones", []):
+                if sec.get("nombre") == seccion_id:
+                    ficha_requerida = sec.get("ficha_requerida") or ""
+                    break
         
         if not ficha_requerida or ficha_requerida not in fichas:
             continue
@@ -337,11 +348,15 @@ def nodo_critico(estado: EstadoMonografia) -> Dict[str, Any]:
         claves_usadas = getattr(seccion_data, "citas", [])
         
         # Obtener fuentes disponibles para esta sección
-        claves_capitulo = estado.fuentes_por_capitulo.get(seccion_id, [])
-        fuentes_disponibles = [
-            fuentes_estado[clave] for clave in claves_capitulo
-            if clave in fuentes_estado and fuentes_estado[clave].estado == "verificada"
-        ]
+        claves_capitulo = estado.fuentes_por_capitulo.get(clave_capitulo, [])
+        fuentes_disponibles = []
+        for clave in claves_capitulo:
+            fv = fuentes_estado.get(clave)
+            if not fv:
+                continue
+            estado_fv = fv.estado if hasattr(fv, "estado") else fv.get("estado")
+            if estado_fv == "verificada":
+                fuentes_disponibles.append(fv)
         
         # Evaluar
         informe = evaluar(
@@ -379,10 +394,10 @@ def nodo_critico(estado: EstadoMonografia) -> Dict[str, Any]:
             # Incrementar contador de vueltas
             vueltas_por_seccion[seccion_id] = vueltas_actuales + 1
         elif not informe.aprobada:
-            # Agotó vueltas: marcar con observaciones pendientes
+            # Agotó vueltas: marcar con observaciones pendientes y forzar avance para evitar bucles
             seccion_obj = secciones[seccion_id]
             seccion_obj.evaluacion_critico = informe.resumen + " [OBSERVACIONES PENDIENTES: agotadas vueltas de corrección]"
-            seccion_obj.aprobada = True  # Forzar avance, no bloquear
+            seccion_obj.aprobada = True
         else:
             # Aprobada
             seccion_obj = secciones[seccion_id]

@@ -162,12 +162,21 @@ def mock_llm_router():
             if ids:
                 return json.dumps([{"id": id_, "puntaje": 3} for id_ in ids])
             return json.dumps([{"id": "src_001", "puntaje": 3}])
+        if tarea == "critica":
+            # El crítico simulado evalúa sin tocar el texto; las capas reales se prueban en test_critico.py
+            return json.dumps([])
+        if tarea == "redaccion":
+            if "claves_a_usar" in prompt_str or "plan de redacci" in prompt_str:
+                return json.dumps({"puntos": ["Punto 1", "Punto 2"], "claves_a_usar": []})
+            return "Texto de la sección con contenido suficiente para la sección y citas de fuentes verificadas cuando correspondan."
         return json.dumps({"resultado": "mock"})
     
     with patch("amauta.llm.router.llamar", side_effect=mock_llamar):
         with patch("amauta.agentes.storm.call_llm", side_effect=mock_llamar):
             with patch("amauta.agentes.investigador.call_llm", side_effect=mock_llamar):
-                yield
+                with patch("amauta.agentes.redactor.call_llm", side_effect=mock_llamar):
+                    with patch("amauta.agentes.critico.call_llm", side_effect=mock_llamar):
+                        yield
 
 
 # ============================================================

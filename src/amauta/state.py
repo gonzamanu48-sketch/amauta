@@ -64,6 +64,7 @@ class EstadoMonografia(BaseModel):
     esquema: dict = {}
     esquema_aprobado: bool = False
     feedback_esquema: str = ""
+    orden_secciones: list[dict] = []
 
     fuentes_candidatas: list[FuenteVerificada] = []
     fuentes_por_capitulo: dict[str, list[str]] = {}

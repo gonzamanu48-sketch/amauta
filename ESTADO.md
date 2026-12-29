@@ -3,13 +3,13 @@
 > Pega este archivo al inicio de cada chat con Claude. OpenCode lo actualiza al final de cada sesión.
 
 **Última actualización:** 2026-12-28
-**Fase actual:** Integración en curso — Tandas A y B ✓; Tandas C y D pendientes
+**Fase actual:** Integración en curso — Tandas A y B ✓; Tanda C integrada; Tanda D pendiente
 **Alcance:** solo monografía universitaria APA 7
 
 ## Resumen de relevo
 - **Líder:** Claude (arquitectura, fichas APA 7, revisión) | **Constructor:** OpenCode (implementación, tests)
-- **Bloqueos:** 2 modelos NVIDIA fallan en llamada real: `nemotron-3-ultra` HTTP 404 y `minimax-m3.1-flash` timeout (sin cambiar modelos). Pendiente inputs de Manuel.
-- **Siguiente paso:** Tanda C — alinear capítulos/esquema y corregir ciclo redactor-crítico.
+- **Bloqueos:** `config/modelos.yaml` usa temporalmente `nvidia/nemotron-3.5-lightning-30b-a3b` en todas las tareas NVIDIA; Groq y Gemini se conservan como respaldo. Router ahora convierte 404/error HTTP/respuesta sin choices en `LLMError` y pasa al siguiente proveedor. Pendiente inputs de Manuel.
+- **Siguiente paso:** Tanda D — conectar QMD/caratula/maquetación y E2E real.
 
 ## Decisiones cerradas (no reabrir sin motivo)
 - LangGraph · GPT Researcher + STORM (como nodos) · Quarto + apaquarto + CSL APA 7 · carátula institucional con docxtpl
@@ -30,7 +30,7 @@
 - [x] **3c. Agente Requisitos:** entrevista inicial para recoger requisitos del usuario (cargar_normativo, entrevistar, guardar_perfil/consigna, normalizar_curso_semestre, 17 tests)
 - [x] **4a. Esquema STORM propio:** 3 llamadas LLM (perspectivas, preguntas, esquema), validación JSON + rango capítulos, mock router para tests, 126 tests totales
 - [x] **4b. Investigador:** búsqueda por palabras clave (Crossref, OpenAlex, S2), consultas LLM, deduplicación DOI/título, filtro completitud, relevancia por lotes, 2 rondas máx., 175 tests totales pasan
-- [ ] **5. Redactor + Crítico:** módulos y tests base existen; falta integrarlos a los nodos (Tanda C)
+- [x] **5. Redactor + Crítico:** `agentes/secciones.py` con `armar_orden_secciones` (introducción, un capítulo por esquema, conclusiones) usado por redactor, crítico y QMD; capítulos primero; crítico pide reescritura con feedback, redactor reescribe con ese feedback, máximo 2 vueltas y sin bucles; redactor recibe tema anonimizado.
 - [ ] **6. Maquetador:** módulos y tests base existen; falta conectarlo al nodo maquetador (Tanda D)
 - [ ] **7. Anonimizador + CLI:** Tanda A corrigió CLI/requisitos/router; falta conectar Presidio al grafo (Tanda B)
 - [ ] **8. Prueba real:** 1 monografía completa revisada por Manuel y Claude
@@ -71,8 +71,10 @@
 
 ## Problemas abiertos
 - Test de nivel de lectura corregido en Tanda B.
-- `nvidia/nemotron-3-ultra-550b-a55b`: llamada real devuelve HTTP 404 (router lanza `KeyError: 'choices'`); `minimaxai/minimax-m3.1-flash`: timeout 60s y 120s. `nvidia/nemotron-3.5-lightning-30b-a3b` respondió JSON válido (771 tokens). No se cambiaron modelos.
-- Tanda B: `283 passed, 1 skipped, 2 deselected`; `test_grafo.py` mockea `critico.call_llm` y `critico.capa_codigo` para no entrar al ciclo incompleto (Tanda C).
+- Router: 404/error HTTP/respuesta sin choices ahora son `LLMError` y pasan al siguiente proveedor (tests en `tests/test_router.py`).
+- `config/modelos.yaml` temporal: NVIDIA `nemotron-3.5-lightning-30b-a3b` en todas las tareas; Groq y Gemini respaldo.
+- Cuajone/Moquegua: Presidio no borra lugares ni términos técnicos (`<PERSON_1>` y `<DNI_1>` sí se ocultan); prueba en `tests/test_anonimizador.py::TestCuajoneNoAnonimizado`.
+- Tanda C: `agentes/secciones.py`, redactor/critico integrados, `test_grafo.py` sin mocks del crítico; `289 passed, 1 skipped, 2 deselected`.
 
 ## Siguiente paso exacto
 Tanda C: alinear capítulos/esquema entre perfiles, investigador y redactor; corregir crítico (fuentes por sección, feedback, tope 2 vueltas) y retirar mocks de evaluación de `test_grafo.py`; después Tanda D (maquetación/E2E) y revisar disponibilidad real de los 3 modelos NVIDIA.

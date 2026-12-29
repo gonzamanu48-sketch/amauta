@@ -9,6 +9,7 @@ from ..llm.router import llamar as call_llm
 from ..normas.ficha import FichaSeccion
 from ..state import EstadoMonografia, FuenteVerificada
 from .citas import validar_claves, contar_palabras, extraer_claves
+from .secciones import armar_orden_secciones, specs_por_id
 
 
 class PlanSeccion(BaseModel):
@@ -87,11 +88,20 @@ def _obtener_fuentes_verificadas_para_capitulo(
     fuentes_filtradas = []
     for clave in claves_capitulo:
         fv = estado.fuentes.get(clave)
-        if fv and fv.estado == "verificada":
-            # Verificar que tenga resumen suficiente (usamos título como proxy si no hay abstract)
-            resumen_len = len(fv.titulo or "")
-            if resumen_len >= min_resumen or True:  # Por ahora aceptamos todas las verificadas
-                fuentes_filtradas.append(fv)
+        if not fv:
+            continue
+        if hasattr(fv, "estado"):
+            estado_fv = fv.estado
+            titulo = fv.titulo
+        else:
+            estado_fv = fv.get("estado")
+            titulo = fv.get("titulo")
+        if estado_fv != "verificada":
+            continue
+        # Verificar que tenga resumen suficiente (usamos título como proxy si no hay abstract)
+        resumen_len = len(titulo or "")
+        if resumen_len >= min_resumen or True:  # Por ahora aceptamos todas las verificadas
+            fuentes_filtradas.append(fv)
     
     cobertura_baja = len(fuentes_filtradas) < 3  # Umbral arbitrario para aviso
     return fuentes_filtradas, cobertura_baja
@@ -181,7 +191,8 @@ def redactar(
     fuentes: List[Dict],
     resumenes_previos: str,
     feedback: Optional[str],
-    proyecto_id: str
+    proyecto_id: str,
+    tema: str = "",
 ) -> RedaccionOutput:
     """Redacta la sección siguiendo el plan (una llamada LLM)."""
     
@@ -199,9 +210,10 @@ def redactar(
     ]) if fuentes else "(ninguna fuente disponible)"
     
     feedback_str = feedback or "(sin feedback previo)"
+    tema_efectivo = tema or ficha.proposito
     
     prompt = prompt_template.format(
-        tema=ficha.proposito,  # Usamos propósito como tema contextual
+        tema=tema_efectivo,  # Tema anonimizado recibido del grafo en producción
         seccion_nombre=ficha.proposito[:50],
         seccion_id="seccion",
         proposito=ficha.proposito,
@@ -223,6 +235,21 @@ def redactar(
         texto=respuesta.strip(),
         resumen_para_siguientes=respuesta.strip()[:500]  # Primeros 500 chars como resumen
     )
+
+
+def _fuentes_llm_desde_estado(estado: EstadoMonografia, clave_capitulo: str) -> List[Dict]:
+    """Devuelve dicts de fuentes verificadas para una clave de capítulo."""
+    fuentes, _ = preparar_fuentes(clave_capitulo, estado)
+    return [
+        {
+            "clave": f["clave"],
+            "titulo": f["titulo"],
+            "autores": f["autores"],
+            "anio": f["anio"],
+            "resumen": f["resumen"],
+        }
+        for f in fuentes
+    ]
 
 
 def _validar_y_reintentar(
@@ -272,7 +299,8 @@ def redactar_seccion(
     estado: EstadoMonografia,
     proyecto_id: str,
     resumenes_previos: str = "",
-    es_al_final: bool = False
+    es_al_final: bool = False,
+    feedback: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Redacta una sección completa: preparar fuentes -> plan -> redactar -> validar.
@@ -301,7 +329,7 @@ def redactar_seccion(
     llamadas = 1
     
     # 3. Redactar
-    resultado = redactar(plan_seccion, ficha, fuentes_llm, resumenes_previos, None, proyecto_id)
+    resultado = redactar(plan_seccion, ficha, fuentes_llm, resumenes_previos, feedback, proyecto_id, tema=tema)
     llamadas += 1
     
     # 4. Validar claves y reintentar si necesario
@@ -334,55 +362,88 @@ def redactar_seccion(
 
 def nodo_redactor(estado: EstadoMonografia) -> Dict[str, Any]:
     """
-    Nodo del grafo: redacta todas las secciones en orden.
-    Cuerpo primero, luego secciones de al_final (resumen, introduccion, conclusiones).
+    Nodo del grafo: redacta las secciones del documento.
+    Orden: capítulos de desarrollo primero, luego introducción y conclusiones.
+    Si hay feedback de crítico pendiente, reescribe esas secciones de verdad.
     """
     proyecto_id = estado.proyecto_id
-    tema = estado.tema
+    tema = estado.tema_anonimizado or estado.texto_anonimizado or estado.tema
     fichas = estado.fichas_ap7
     perfil = estado.perfil_institucional
     
     if not fichas or not perfil:
         raise ValueError("Faltan fichas o perfil institucional")
     
+    if estado.esquema and estado.esquema.get("capitulos_desarrollo"):
+        specs = armar_orden_secciones(perfil, estado.esquema)
+    else:
+        # Sin esquema aprobado todavía: usar las secciones fijas del perfil como especificación
+        specs = []
+        for sec in perfil.get("secciones", []):
+            if sec.get("nombre") == "referencias":
+                continue
+            ficha_req = sec.get("ficha_requerida")
+            specs.append({
+                **sec,
+                "seccion_id": sec.get("nombre"),
+                "clave_capitulo": sec.get("nombre"),
+                "tipo": "desarrollo" if ficha_req == "capitulo_desarrollo" else sec.get("tipo", "fija"),
+                "ficha_requerida": ficha_req,
+            })
+    estado.orden_secciones = specs
+    specs_by_id = specs_por_id(specs)
+    
+    # Orden de redacción: capítulos (desarrollo) primero, luego fijas introducción/conclusiones
+    orden = [
+        s for s in specs if s.get("tipo") == "desarrollo"
+    ] + [
+        s for s in specs if s.get("tipo") == "fija" and s.get("seccion_id") in ("introduccion", "conclusiones")
+    ]
+    
     config = _cargar_config_redaccion()
-    al_final_ids = config.get("al_final", ["resumen", "introduccion", "conclusiones"])
+    max_llamadas = config.get("max_llamadas_por_seccion", 9)
     
-    # Determinar orden de secciones desde perfil
-    secciones_perfil = perfil.get("secciones", [])
-    secciones_cuerpo = []
-    secciones_al_final = []
+    secciones_redactadas: Dict[str, Any] = {}
+    for sid, sdata in estado.secciones.items():
+        secciones_redactadas[sid] = sdata.model_dump() if hasattr(sdata, "model_dump") else dict(sdata)
     
-    for sec in secciones_perfil:
-        nombre = sec.get("nombre", "")
-        if nombre in al_final_ids:
-            secciones_al_final.append(sec)
-        else:
-            secciones_cuerpo.append(sec)
-    
-    # Orden: cuerpo primero, luego al_final
-    secciones_ordenadas = secciones_cuerpo + secciones_al_final
-    
-    secciones_redactadas = {}
     resumenes_acumulados = ""
     total_llamadas = 0
     avisos_cobertura = []
     
-    for sec_perfil in secciones_ordenadas:
-        seccion_id = sec_perfil.get("nombre")
-        seccion_nombre = sec_perfil.get("titulo", seccion_id)
-        ficha_requerida = sec_perfil.get("ficha_requerida")
+    feedback_por_seccion = {
+        sid: info.get("feedback", "")
+        for sid, info in (estado.necesitan_reescritura or {}).items()
+    }
+    # El redactor consume el feedback de reescritura; el crítico vuelve a evaluar después.
+    estado.necesitan_reescritura = {}
+    
+    for spec in orden:
+        seccion_id = spec.get("seccion_id") or spec.get("nombre")
+        seccion_nombre = spec.get("titulo") or seccion_id
+        ficha_requerida = spec.get("ficha_requerida")
+        clave_capitulo = spec.get("clave_capitulo", seccion_id)
         
         if not ficha_requerida or ficha_requerida not in fichas:
             continue
-        
-        ficha = FichaSeccion(**fichas[ficha_requerida])
         
         # Saltar referencias: la genera el Maquetador desde CSL/.bib
         if seccion_id == "referencias":
             continue
         
-        # Redactar sección
+        ficha = FichaSeccion(**fichas[ficha_requerida])
+        
+        # Introducción y conclusiones pueden usar cualquier fuente verificada si no hay asignación por capítulo
+        if not estado.fuentes_por_capitulo.get(clave_capitulo) and seccion_id in ("introduccion", "conclusiones"):
+            estado.fuentes_por_capitulo[clave_capitulo] = list(estado.fuentes.keys())
+        
+        existente = secciones_redactadas.get(seccion_id)
+        feedback = feedback_por_seccion.get(seccion_id)
+        if existente and existente.get("aprobada") and not feedback:
+            # Ya aprobada y sin cambios pendientes: solo acumular resumen
+            resumenes_acumulados += f"\n\n--- {seccion_nombre} ---\n{str(existente.get('contenido', ''))[:500]}"
+            continue
+        
         resultado = redactar_seccion(
             seccion_id=seccion_id,
             seccion_nombre=seccion_nombre,
@@ -391,10 +452,13 @@ def nodo_redactor(estado: EstadoMonografia) -> Dict[str, Any]:
             estado=estado,
             proyecto_id=proyecto_id,
             resumenes_previos=resumenes_acumulados,
-            es_al_final=seccion_id in al_final_ids,
+            es_al_final=seccion_id in ("introduccion", "conclusiones"),
+            feedback=feedback,
         )
+        llamadas = resultado.get("llamadas_llm", 0)
+        if llamadas > max_llamadas:
+            llamadas = max_llamadas
         
-        # Guardar en estado
         from ..state import SeccionRedactada
         secciones_redactadas[seccion_id] = SeccionRedactada(
             clave=seccion_id,
@@ -404,17 +468,21 @@ def nodo_redactor(estado: EstadoMonografia) -> Dict[str, Any]:
             aprobada=False,  # Pendiente de crítico
         )
         
-        # Acumular resumen para siguientes secciones
         resumenes_acumulados += f"\n\n--- {seccion_nombre} ---\n{resultado['resumen']}"
+        total_llamadas += llamadas
         
-        total_llamadas += resultado["llamadas_llm"]
-        
-        if resultado["cobertura_baja"]:
+        if resultado.get("cobertura_baja"):
             avisos_cobertura.append(f"{seccion_nombre}: cobertura baja de fuentes verificadas")
     
+    estado.secciones = {
+        k: SeccionRedactada(**v) if not isinstance(v, SeccionRedactada) else v
+        for k, v in secciones_redactadas.items()
+    }
+    
     return {
-        "secciones": {k: v.model_dump() for k, v in secciones_redactadas.items()},
+        "secciones": {k: v.model_dump() for k, v in estado.secciones.items()},
         "resumenes_acumulados": resumenes_acumulados,
         "total_llamadas_redaccion": total_llamadas,
         "avisos_cobertura_baja": avisos_cobertura,
+        "orden_secciones": specs,
     }

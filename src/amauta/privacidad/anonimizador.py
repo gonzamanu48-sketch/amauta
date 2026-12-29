@@ -39,9 +39,10 @@ class Anonimizador:
         "instituto", "institute", "colegio", "school",
         "ministerio", "ministery", "gobierno", "government",
         "hospital", "hospital", "clínica", "clinic",
-        "una puno", "universidad nacional del altiplano",
-        "facultad de ingeniería de minas",
-    ]
+    "una puno", "universidad nacional del altiplano",
+    "facultad de ingeniería de minas",
+    "cuajone", "moquegua", "mina cuajone",
+]
     
     def __init__(self, proyecto_id: str):
         self.proyecto_id = proyecto_id

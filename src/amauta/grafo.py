@@ -221,26 +221,30 @@ def _nodo_aprobar_fuentes(estado: EstadoMonografia) -> Command[Literal["redactor
 
 
 def _nodo_redactor(estado: EstadoMonografia) -> EstadoMonografia:
-    """Nodo redactor: redacta todas las secciones de una vez (cuerpo primero, luego al_final)."""
-    if not estado.secciones:
-        resultado = nodo_redactor_real(_estado_para_llm(estado))
-        # Convertir a objetos con atributos
-        from .state import SeccionRedactada
-        estado.secciones = {k: SeccionRedactada(**v) for k, v in resultado["secciones"].items()}
-        estado.correcciones = {k: 0 for k in estado.secciones.keys()}
+    """Nodo redactor: redacta las secciones del documento.
+    Cuerpo primero (capítulos), luego introducción/conclusiones.
+    Si hay feedback de crítico pendiente, reescribe esas secciones de verdad.
+    """
+    estado_llm = _estado_para_llm(estado)
+    # Pasar feedback pendiente a la copia del LLM y limpiarlo en el estado original:
+    # el redactor lo consume y el crítico vuelve a evaluar después.
+    estado_llm.necesitan_reescritura = dict(estado.necesitan_reescritura or {})
+    estado.necesitan_reescritura = {}
+    
+    resultado = nodo_redactor_real(estado_llm)
+    if resultado.get("orden_secciones"):
+        estado.orden_secciones = resultado["orden_secciones"]
+    
+    # Convertir a objetos con atributos
+    from .state import SeccionRedactada
+    estado.secciones = {k: SeccionRedactada(**v) for k, v in resultado["secciones"].items()}
+    if resultado.get("correcciones"):
+        estado.correcciones = {**estado.correcciones, **resultado["correcciones"]}
     return estado
 
 
 def _nodo_critico(estado: EstadoMonografia) -> Command[Literal["redactor", "desanonimizar"]]:
-    """Nodo crítico: evalúa secciones y maneja ciclo de reescritura."""
-    # Verificar si hay secciones pendientes de reescritura
-    necesita_reescritura = getattr(estado, 'necesitan_reescritura', {})
-    
-    if necesita_reescritura:
-        # Hay feedback del crítico, volver a redactor para reescribir
-        return Command(goto="redactor", update=estado)
-    
-    # Si no hay reescrituras pendientes, evaluar con crítico
+    """Nodo crítico: evalúa secciones y pide reescritura con feedback si es necesario."""
     resultado = nodo_critico_real(_estado_para_llm(estado))
     
     # Actualizar estado con resultados
@@ -254,11 +258,10 @@ def _nodo_critico(estado: EstadoMonografia) -> Command[Literal["redactor", "desa
     if "correcciones" in resultado:
         estado.correcciones = resultado["correcciones"]
     
-    # Decidir siguiente paso
-    if resultado.get("necesitan_reescritura"):
+    # Decidir siguiente paso: reescribir de verdad con feedback o avanzar a desanonimización
+    if estado.necesitan_reescritura:
         return Command(goto="redactor", update=estado)
-    else:
-        return Command(goto="desanonimizar", update=estado)
+    return Command(goto="desanonimizar", update=estado)
 
 
 def _nodo_desanonimizar(estado: EstadoMonografia) -> EstadoMonografia:
