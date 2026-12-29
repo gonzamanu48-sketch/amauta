@@ -100,6 +100,23 @@ def main():
         r.append(ok)
         print(f"[{'OK' if ok else 'XX'}] {f}")
 
+    print("== Quarto ==")
+    import subprocess
+    try:
+        result = subprocess.run(["quarto", "--version"], capture_output=True, text=True, timeout=10)
+        if result.returncode == 0:
+            print(f"[OK] quarto --version: {result.stdout.strip()}")
+            r.append(True)
+        else:
+            print(f"[XX] quarto --version falló: {result.stderr.strip()}")
+            r.append(False)
+    except FileNotFoundError:
+        print("[XX] quarto no encontrado en PATH")
+        r.append(False)
+    except Exception as e:
+        print(f"[XX] error ejecutando quarto: {e}")
+        r.append(False)
+
     print("\nTODO LISTO para la Fase 1." if all(r) else "\nCorrige las líneas marcadas con XX y vuelve a ejecutar.")
 
 

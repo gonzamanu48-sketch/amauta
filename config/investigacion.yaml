@@ -1,0 +1,6 @@
+min_por_capitulo: 3
+max_rondas: 2
+resultados_por_consulta: 10
+consultas_por_capitulo: 4
+lote_relevancia: 15
+puntaje_minimo: 2

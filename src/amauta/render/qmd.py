@@ -1,0 +1,118 @@
+"""Construcción del archivo QMD para Quarto/apaquarto."""
+from typing import Dict, Any, List
+from pathlib import Path
+import yaml
+
+
+def _cargar_perfil(perfil_id: str) -> Dict[str, Any]:
+    """Carga el perfil institucional desde normas/perfiles/."""
+    ruta = Path(f"normas/perfiles/{perfil_id}.yaml")
+    if not ruta.exists():
+        ruta = Path("normas/perfiles/una-puno-base.yaml")
+    with open(ruta, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def _obtener_orden_secciones(perfil: Dict[str, Any]) -> List[str]:
+    """Devuelve el orden de secciones según el perfil."""
+    return [sec["nombre"] for sec in perfil.get("secciones", [])]
+
+
+def _construir_yaml_header(tema: str, perfil: Dict[str, Any], estado: Dict[str, Any]) -> Dict[str, Any]:
+    """Construye el header YAML para el archivo QMD."""
+    formato = perfil.get("formato", {})
+    fuente = formato.get("fuente", "Times New Roman")
+    tamaño = formato.get("tamaño", 12)
+    interlineado = formato.get("interlineado", 2.0)
+    margenes = formato.get("margenes", {"superior": 2.54, "inferior": 2.54, "izquierdo": 2.54, "derecho": 2.54})
+    
+    # Bibliografía: Quarto/apaquarto la genera desde el .bib
+    # CSL: usar el apa.csl local
+    
+    return {
+        "title": tema,
+        "format": {
+            "docx": {
+                "reference-doc": "_extensions/wjschne/apaquarto/apaquarto.docx",
+                "csl": "csl/apa.csl",
+                "bibliography": "referencias.bib",
+                "nocite": "@*",
+            }
+        },
+        "lang": perfil.get("idioma", "es"),
+        "fontsize": f"{tamaño}pt",
+        "fontfamily": fuente,
+        "linestretch": interlineado,
+        "margin-top": f"{margenes.get('superior', 2.54)}cm",
+        "margin-bottom": f"{margenes.get('inferior', 2.54)}cm",
+        "margin-left": f"{margenes.get('izquierdo', 2.54)}cm",
+        "margin-right": f"{margenes.get('derecho', 2.54)}cm",
+    }
+
+
+def _construir_cuerpo_qmd(secciones: Dict[str, Any], orden_secciones: List[str], estado: Dict[str, Any]) -> str:
+    """Construye el cuerpo del QMD con las secciones en orden."""
+    lineas = []
+    
+    for sec_id in orden_secciones:
+        if sec_id not in secciones:
+            continue
+        if sec_id == "referencias":
+            # Las referencias las genera Quarto/apaquarto automáticamente
+            continue
+        
+        sec = secciones[sec_id]
+        contenido = sec.get("contenido", "").strip()
+        if not contenido:
+            continue
+        
+        # Título de la sección (usar el nombre como título)
+        titulo = sec_id.replace("_", " ").capitalize()
+        if sec_id == "introduccion":
+            titulo = "Introducción"
+        elif sec_id == "conclusiones":
+            titulo = "Conclusiones"
+        elif sec_id.startswith("capitulo") or sec_id.startswith("capítulo"):
+            titulo = sec_id.replace("_", " ").capitalize()
+        
+        lineas.append(f"## {titulo}\n")
+        lineas.append(contenido)
+        lineas.append("")  # línea en blanco entre secciones
+    
+    return "\n".join(lineas)
+
+
+def construir_qmd(estado: Dict[str, Any], perfil_id: str = "una-puno-base") -> str:
+    """
+    Construye el contenido completo del archivo QMD.
+    
+    Args:
+        estado: Diccionario con el estado de la monografía (secciones, tema, etc.)
+        perfil_id: ID del perfil institucional (archivo en normas/perfiles/)
+    
+    Returns:
+        Contenido completo del archivo QMD como string.
+    """
+    perfil = _cargar_perfil(perfil_id)
+    tema = estado.get("tema", "Monografía")
+    secciones = estado.get("secciones", {})
+    orden_secciones = _obtener_orden_secciones(perfil)
+    
+    # Header YAML
+    yaml_header = _construir_yaml_header(tema, perfil, estado)
+    yaml_str = yaml.dump(yaml_header, allow_unicode=True, sort_keys=False, default_flow_style=False)
+    
+    # Cuerpo
+    cuerpo = _construir_cuerpo_qmd(secciones, orden_secciones, estado)
+    
+    # Combinar
+    qmd = f"---\n{yaml_str}---\n\n{cuerpo}"
+    
+    return qmd
+
+
+def guardar_qmd(qmd: str, ruta_salida: Path) -> None:
+    """Guarda el QMD en disco."""
+    ruta_salida.parent.mkdir(parents=True, exist_ok=True)
+    with open(ruta_salida, "w", encoding="utf-8") as f:
+        f.write(qmd)

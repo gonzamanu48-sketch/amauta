@@ -2,14 +2,14 @@
 
 > Pega este archivo al inicio de cada chat con Claude. OpenCode lo actualiza al final de cada sesión.
 
-**Última actualización:** 2026-12-11
-**Fase actual:** 4a — Esquema STORM propio (3 llamadas LLM, validación JSON, rango capítulos) ✓
+**Última actualización:** 2026-12-16
+**Fase actual:** 7 — Anonimizador + CLI + Integración ✓
 **Alcance:** solo monografía universitaria APA 7
 
 ## Resumen de relevo
 - **Líder:** Claude (arquitectura, fichas APA 7, revisión) | **Constructor:** OpenCode (implementación, tests)
 - **Bloqueos:** Ninguno técnico. Pendiente inputs de Manuel (ver abajo).
-- **Siguiente paso:** Fase 4b — Investigador (búsqueda por palabras clave, consultas LLM, Fuentes candidatas → Verificador).
+- **Siguiente paso:** Fase 8 — Prueba real (1 monografía completa revisada por Manuel y Claude).
 
 ## Decisiones cerradas (no reabrir sin motivo)
 - LangGraph · GPT Researcher + STORM (como nodos) · Quarto + apaquarto + CSL APA 7 · carátula institucional con docxtpl
@@ -29,10 +29,10 @@
 - [x] **3b. Fichas de sección y perfil UNA Puno (provisionales):** fichas y perfil cargados desde normas/, tests/test_normas_reales.py verifican carga, orden y criterios
 - [x] **3c. Agente Requisitos:** entrevista inicial para recoger requisitos del usuario (cargar_normativo, entrevistar, guardar_perfil/consigna, normalizar_curso_semestre, 17 tests)
 - [x] **4a. Esquema STORM propio:** 3 llamadas LLM (perspectivas, preguntas, esquema), validación JSON + rango capítulos, mock router para tests, 126 tests totales
-- [ ] **4b. Investigador:** búsqueda por palabras clave (Crossref, OpenAlex, S2), consultas generadas por LLM, entrega FuenteCandidata al Verificador, pausa 3 con fuentes verificadas
-- [ ] **5. Redactor + Crítico:** plan → redacción → evaluación por criterios → similitud
-- [ ] **6. Maquetador:** apaquarto en español, carátula institucional, índice, logos del usuario, PDF
-- [ ] **7. Anonimizador:** Presidio ida y vuelta + test de fuga
+- [x] **4b. Investigador:** búsqueda por palabras clave (Crossref, OpenAlex, S2), consultas LLM, deduplicación DOI/título, filtro completitud, relevancia por lotes, 2 rondas máx., 175 tests totales pasan
+- [x] **5. Redactor + Crítico:** plan → redacción → evaluación por criterios → similitud (config/redaccion.yaml, prompts, citas.py, redactor.py, critico.py, tests, grafo integrado, 230 tests pasan)
+- [x] **6. Maquetador:** apaquarto en español, carátula institucional con docxtpl, índice, logos, PDF via Word (qmd.py, caratula.py, maquetar.py, tests, 269 tests totales)
+- [x] **7. Anonimizador + CLI:** Presidio + spaCy ida y vuelta + test de fuga (anonimizador.py, tests, 18 tests), CLI Typer (nueva, continuar, estado, demo, verificar), integración completa con mocks
 - [ ] **8. Prueba real:** 1 monografía completa revisada por Manuel y Claude
 
 ## Por discutir más adelante (no implementar)
@@ -57,9 +57,13 @@
 - Fase 3b completa: fichas y perfil UNA Puno (provisionales) en normas/, tests/test_normas_reales.py (6 tests), 104 tests totales pasan
 - Fase 3c completa: src/amauta/agentes/requisitos.py (cargar_normativo, entrevistar, guardar_perfil/consigna, normalizar_curso_semestre), tests/test_requisitos.py (17 tests), grafo.py nodos requisitos/aprobar_requisitos funcionales, 126 tests totales pasan
 - Fase 4a completa: src/amauta/agentes/storm.py (perspectivas, preguntas, esquema 3 llamadas LLM, validación JSON, rango capítulos, mock router), config/modelos.yaml (límites 3 llamadas/intento, 2 intentos), grafo.py nodo storm_preescritura funcional, 126 tests totales pasan
+- Fase 4b completa: config/investigacion.yaml, src/amauta/agentes/prompts/investigador_consultas.md, src/amauta/agentes/prompts/investigador_relevancia.md, src/amauta/agentes/investigador.py (generar_consultas, buscar, deduplicar, filtrar_completas, puntuar_relevancia, investigar_capitulo, nodo_investigador), tests/test_investigador.py (23 tests), 175 tests totales pasan
+- Fase 5 completa: config/redaccion.yaml, src/amauta/agentes/prompts/redactor_plan.md, redactor_texto.md, critico_criterios.md, src/amauta/agentes/citas.py (extraer_claves, validar_claves, contar_palabras, similitud, citas_por_parrafo), src/amauta/agentes/redactor.py (preparar_fuentes, plan, redactar, redactar_seccion, nodo_redactor), src/amauta/agentes/critico.py (capa_codigo, capa_llm, evaluar, nodo_critico), tests/test_citas.py (28 tests), tests/test_redactor.py (11 tests), tests/test_critico.py (14 tests), grafo.py nodos redactor/critico integrados, 230 tests totales pasan
+- Fase 6 completa: src/amauta/render/qmd.py (construir_qmd, guardar_qmd), src/amauta/render/caratula.py (generar_caratula con docxtpl + provisional), src/amauta/render/maquetar.py (renderizar_cuerpo, unir_caratula_cuerpo, a_pdf, maquetar_completo), tests/test_render_qmd.py (8 tests), tests/test_render_caratula.py (4 tests), tests/test_render_maquetar.py (2 tests), 246 tests totales pasan
+- Fase 7 completa: src/amauta/privacidad/anonimizador.py (Presidio + spaCy es_core_news_sm, regex DNI/código estudiante, instituciones protegidas), tests/test_anonimizador.py (18 tests), CLI Typer en __main__.py (nueva, continuar, estado, demo, verificar), tests/test_cli.py (5 tests), test_integracion_completa.py (1 test skip en Windows), 269 tests totales pasan
 
 ## Problemas abiertos
 - (ninguno)
 
 ## Siguiente paso exacto
-Fase 4b. Investigador (búsqueda por palabras clave en Crossref/OpenAlex/S2, consultas LLM, FuenteCandidata → Verificador, pausa 3 con fuentes verificadas).
+Fase 8. Prueba real (1 monografía completa con tema real, revisada por Manuel y Claude).

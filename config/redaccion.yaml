@@ -1,0 +1,6 @@
+max_vueltas: 2
+max_llamadas_por_seccion: 9
+min_resumen_fuente: 300
+shingle_palabras: 5
+umbral_similitud: 0.15
+al_final: [introduccion, conclusiones]

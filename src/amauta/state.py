@@ -76,6 +76,8 @@ class EstadoMonografia(BaseModel):
     correcciones: dict[str, int] = {}
     seccion_actual: str = ""
     max_iteraciones: int = 2
+    informes_critico: dict = {}
+    necesitan_reescritura: dict = {}
 
     docx_path: str = ""
     pdf_path: str = ""

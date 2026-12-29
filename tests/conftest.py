@@ -140,14 +140,28 @@ def mock_llm_router():
                     {"nombre": "Perspectiva normativa", "descripcion": "Análisis del marco legal"}
                 ]
             })
-        if "consultas de b" in prompt_str or "consultas de investigaci" in prompt_str:
+        if "consulta" in prompt_str and ("tema" in prompt_str or "capítulo" in prompt_str or "capitulo" in prompt_str):
+            # Generación de consultas para investigador
             return json.dumps({
                 "consultas": [
-                    {"capitulo": "Introducción general", "consulta_es": "búsqueda en español", "consulta_en": "search in English", "consulta_libre": "tercera consulta"},
-                    {"capitulo": "Marco teórico", "consulta_es": "búsqueda en español 2", "consulta_en": "search in English 2", "consulta_libre": "tercera consulta 2"},
-                    {"capitulo": "Análisis y resultados", "consulta_es": "búsqueda en español 3", "consulta_en": "search in English 3", "consulta_libre": "tercera consulta 3"}
+                    "búsqueda en español",
+                    "search in English",
+                    "búsqueda en español 2",
+                    "search in English 2"
                 ]
             })
+        # Prompt de puntuación de relevancia (nuevo formato) - detectar por presencia de IDs
+        if ("fuentes candidatas" in prompt_str or "fuentas candidatas" in prompt_str or 
+            "tema general" in prompt_str or "capítulo" in prompt_str or "capitulo" in prompt_str or
+            "puntaje" in prompt_str or "relevancia" in prompt_str or '"id":' in prompt_str or
+            "fuente" in prompt_str):
+            # Devolver puntuaciones altas para que pasen el filtro
+            import re
+            # Extraer IDs del prompt (formato: "id": "src_...")
+            ids = re.findall(r'"id":\s*"([^"]+)"', prompt_str)
+            if ids:
+                return json.dumps([{"id": id_, "puntaje": 3} for id_ in ids])
+            return json.dumps([{"id": "src_001", "puntaje": 3}])
         return json.dumps({"resultado": "mock"})
     
     with patch("amauta.llm.router.llamar", side_effect=mock_llamar):

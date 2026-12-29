@@ -8,6 +8,8 @@ from .state import EstadoMonografia
 from .agentes.storm import ejecutar_storm
 from .agentes.investigador import ejecutar_investigador
 from .agentes.verificador import verificar_fuentes
+from .agentes.redactor import nodo_redactor as nodo_redactor_real
+from .agentes.critico import nodo_critico as nodo_critico_real, nodo_redactor_critico_ciclo
 
 
 # === REGLA DE ANONIMIZACIÓN ===
@@ -159,28 +161,44 @@ def _nodo_aprobar_fuentes(estado: EstadoMonografia) -> Command[Literal["redactor
 
 
 def _nodo_redactor(estado: EstadoMonografia) -> EstadoMonografia:
-    sec = estado.seccion_actual
-    if sec and sec not in estado.secciones:
-        estado.secciones[sec] = {"clave": sec, "contenido": f"Contenido de {sec}", "citas": ["[@fuente1]"], "aprobada": False}
-    elif sec:
-        estado.secciones[sec]["contenido"] += " (corregido)"
+    """Nodo redactor: redacta todas las secciones de una vez (cuerpo primero, luego al_final)."""
+    if not estado.secciones:
+        resultado = nodo_redactor_real(estado)
+        estado.secciones = {k: type('obj', (object,), v)() for k, v in resultado["secciones"].items()}
+        # Convertir a objetos con atributos
+        from .state import SeccionRedactada
+        estado.secciones = {k: SeccionRedactada(**v) for k, v in resultado["secciones"].items()}
+        estado.correcciones = {k: 0 for k in estado.secciones.keys()}
     return estado
 
 
 def _nodo_critico(estado: EstadoMonografia) -> Command[Literal["redactor", "desanonimizar"]]:
-    sec = estado.seccion_actual
-    if not sec:
-        return Command(goto="desanonimizar", update=estado)
+    """Nodo crítico: evalúa secciones y maneja ciclo de reescritura."""
+    # Verificar si hay secciones pendientes de reescritura
+    necesita_reescritura = getattr(estado, 'necesitan_reescritura', {})
     
-    correcciones_actuales = estado.correcciones.get(sec, 0)
-    seccion = estado.secciones.get(sec)
+    if necesita_reescritura:
+        # Hay feedback del crítico, volver a redactor para reescribir
+        return Command(goto="redactor", update=estado)
     
-    if seccion and not seccion.get("aprobada", False) and correcciones_actuales < estado.max_iteraciones:
-        estado.correcciones[sec] = correcciones_actuales + 1
+    # Si no hay reescrituras pendientes, evaluar con crítico
+    resultado = nodo_critico_real(estado)
+    
+    # Actualizar estado con resultados
+    if "secciones" in resultado:
+        from .state import SeccionRedactada
+        estado.secciones = {k: SeccionRedactada(**v) for k, v in resultado["secciones"].items()}
+    if "informes_critico" in resultado:
+        estado.informes_critico = resultado["informes_critico"]
+    if "necesitan_reescritura" in resultado:
+        estado.necesitan_reescritura = resultado["necesitan_reescritura"]
+    if "correcciones" in resultado:
+        estado.correcciones = resultado["correcciones"]
+    
+    # Decidir siguiente paso
+    if resultado.get("necesitan_reescritura"):
         return Command(goto="redactor", update=estado)
     else:
-        if seccion:
-            estado.secciones[sec]["aprobada"] = True
         return Command(goto="desanonimizar", update=estado)
 
 

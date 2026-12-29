@@ -1,0 +1,54 @@
+universidad: Universidad Nacional del Altiplano de Puno
+facultad: Facultad de Ingeniería de Minas
+tipo_trabajo: monografia
+idioma: es
+permite_ia: desconocido
+min_fuentes: 6
+extension_total:
+  min: 12
+  max: 25
+  unidad: paginas
+secciones:
+- nombre: introduccion
+  titulo: Introducción
+  tipo: fija
+  extension:
+    min: 1
+    max: 2
+    unidad: paginas
+  ficha_requerida: introduccion
+- nombre: desarrollo
+  titulo: Desarrollo
+  tipo: desarrollo
+  extension:
+    min: 8
+    max: 18
+    unidad: paginas
+  ficha_requerida: capitulo_desarrollo
+- nombre: conclusiones
+  titulo: Conclusiones
+  tipo: fija
+  extension:
+    min: 1
+    max: 2
+    unidad: paginas
+  ficha_requerida: conclusiones
+- nombre: referencias
+  titulo: Referencias
+  tipo: fija
+  extension:
+    min: 1
+    max: 3
+    unidad: paginas
+  ficha_requerida: referencias
+formato:
+  fuente: Times New Roman
+  tamaño: 12
+  interlineado: 2.0
+  margenes:
+    superior: 2.54
+    inferior: 2.54
+    izquierdo: 2.54
+    derecho: 2.54
+  sangrias: 1.27
+  logos: {}

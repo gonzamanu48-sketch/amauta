@@ -156,7 +156,9 @@ class TestTopeLlamadasDetieneYConserva:
         
         # Cuando se llega al tope (>=), _buscar_en_fuentes devuelve lista vacía
         with patch("amauta.agentes.investigador._cargar_cache", return_value=None):
-            with patch("amauta.fuentes.crossref.ClienteCrossref.buscar", return_value=[{"doi": "10.1000/test"}]):
+            with patch("amauta.fuentes.crossref.ClienteCrossref.buscar", return_value=[{"doi": "10.1000/test", "titulo": "Test", "anio": 2020, "autores": [{"family": "A", "given": "B"}], "revista": "Rev", "url": "https://ex.com"}]), \
+                 patch("amauta.fuentes.openalex.ClienteOpenAlex.buscar", return_value=[]), \
+                 patch("amauta.fuentes.semantic_scholar.ClienteSemanticScholar.buscar", return_value=[]):
                 resultados = _buscar_en_fuentes("test", 5, "proj-test", {"busqueda": 60})
                 assert resultados == []
 
@@ -164,10 +166,13 @@ class TestTopeLlamadasDetieneYConserva:
         """60 llamadas = tope alcanzado (>= 60)."""
         from amauta.agentes.investigador import _buscar_en_fuentes
         with patch("amauta.agentes.investigador._cargar_cache", return_value=None):
-            with patch("amauta.fuentes.crossref.ClienteCrossref.buscar", return_value=[{"doi": "10.1000/test"}]):
+            with patch("amauta.fuentes.crossref.ClienteCrossref.buscar", return_value=[{"doi": "10.1000/test", "titulo": "Test", "anio": 2020, "autores": [{"family": "A", "given": "B"}], "revista": "Rev", "url": "https://ex.com"}]), \
+                 patch("amauta.fuentes.openalex.ClienteOpenAlex.buscar", return_value=[]), \
+                 patch("amauta.fuentes.semantic_scholar.ClienteSemanticScholar.buscar", return_value=[]):
                 # 59 -> no alcanzado
                 resultados = _buscar_en_fuentes("test", 5, "proj-test", {"busqueda": 59})
-                assert resultados == [{"doi": "10.1000/test"}]
+                assert len(resultados) == 1
+                assert resultados[0]["doi"] == "10.1000/test"
                 
                 # 60 -> alcanzado (>=)
                 resultados = _buscar_en_fuentes("test", 5, "proj-test", {"busqueda": 60})
@@ -247,16 +252,14 @@ class TestInvestigadorLLMNoIntroduceFuentes:
             perfil_institucional={"min_fuentes": 3},
         )
         
-        # Mock para que el LLM devuelva consultas válidas
+        # Mock para que el LLM devuelva consultas válidas (nuevo formato: lista de strings)
         with patch("amauta.agentes.investigador.call_llm") as mock_llm:
             mock_llm.return_value = json.dumps({
                 "consultas": [
-                    {
-                        "capitulo": "Capítulo 1",
-                        "consulta_es": "lixiviación cobre",
-                        "consulta_en": "copper leaching",
-                        "consulta_libre": "tercera"
-                    }
+                    "lixiviación cobre",
+                    "copper leaching",
+                    "factores lixiviación",
+                    "leaching factors"
                 ]
             })
             
@@ -347,22 +350,26 @@ class TestVerificadorIntegracion:
 class TestInvestigadorMaxConsultas:
     def test_maximo_3_consultas_por_capitulo(self):
         """El LLM genera máximo 3 consultas por capítulo (ES, EN, libre)."""
-        from amauta.agentes.investigador import _generar_consultas_llm, ConsultasOutput
+        from amauta.agentes.investigador import _generar_consultas_llm, generar_consultas
         
         with patch("amauta.agentes.investigador.call_llm") as mock_llm:
+            # Nuevo formato: lista de strings
             mock_llm.return_value = json.dumps({
                 "consultas": [
-                    {"capitulo": "Cap 1", "consulta_es": "es", "consulta_en": "en", "consulta_libre": "libre"},
-                    {"capitulo": "Cap 2", "consulta_es": "es", "consulta_en": "en", "consulta_libre": "libre"},
-                    {"capitulo": "Cap 3", "consulta_es": "es", "consulta_en": "en", "consulta_libre": "libre"},
+                    "consulta uno es",
+                    "query one en",
+                    "consulta dos es",
+                    "query two en"
                 ]
             })
-            consultas = _generar_consultas_llm("tema", ["Cap 1", "Cap 2", "Cap 3"], "proj")
-            assert len(consultas) == 3
+            # Testear la nueva función directamente
+            consultas = generar_consultas("Cap 1", "tema", ["es", "en"], 1, None, "proj")
+            # Debe devolver 4 consultas (2 ES, 2 EN)
+            assert len(consultas) == 4
+            # Verificar que son strings
             for c in consultas:
-                assert hasattr(c, "consulta_es")
-                assert hasattr(c, "consulta_en")
-                assert hasattr(c, "consulta_libre")
+                assert isinstance(c, str)
+                assert 2 <= len(c.split()) <= 6
 
 
 class TestMaxCandidatasPorCapitulo:
@@ -384,22 +391,28 @@ class TestMaxCandidatasPorCapitulo:
         )
         
         with patch("amauta.agentes.investigador.call_llm") as mock_llm:
+            # Nuevo formato: lista de strings
             mock_llm.return_value = json.dumps({
-                "consultas": [{"capitulo": "Cap 1", "consulta_es": "t", "consulta_en": "t", "consulta_libre": "t"}]
+                "consultas": [
+                    "consulta uno",
+                    "query one",
+                    "consulta dos",
+                    "query two"
+                ]
             })
             with patch("amauta.agentes.investigador.ClienteCrossref") as mock_cr, \
                  patch("amauta.agentes.investigador.ClienteOpenAlex") as mock_oa, \
                  patch("amauta.agentes.investigador.ClienteSemanticScholar") as mock_s2:
                 
                 # Cada API devuelve 5 resultados -> 10 totales por consulta
-                # 3 consultas -> 30 resultados, pero max 5 por capítulo
+                # 4 consultas -> 40 resultados, pero max 5 por capítulo
                 mock_cr.return_value.buscar.return_value = [
-                    {"doi": f"10.1000/{i}", "titulo": f"Art {i}", "anio": 2020, "autores": [], "revista": "Rev", "url": "https://ex.com"}
+                    {"doi": f"10.1000/{i}", "titulo": f"Art {i}", "anio": 2020, "autores": [{"family": "Autor", "given": "A"}], "revista": "Rev", "url": "https://ex.com"}
                     for i in range(5)
                 ]
                 mock_cr.return_value.cerrar.return_value = None
                 mock_oa.return_value.buscar.return_value = [
-                    {"doi": f"10.1000/{i+5}", "titulo": f"Art {i+5}", "anio": 2020, "autores": [], "revista": "Rev", "url": "https://ex.com"}
+                    {"doi": f"10.1000/{i+5}", "titulo": f"Art {i+5}", "anio": 2020, "autores": [{"family": "Autor", "given": "A"}], "revista": "Rev", "url": "https://ex.com"}
                     for i in range(5)
                 ]
                 mock_oa.return_value.cerrar.return_value = None
@@ -411,22 +424,45 @@ class TestMaxCandidatasPorCapitulo:
                 assert len(resultado["fuentes_por_capitulo"].get("Cap 1", [])) <= 5
 
 
+@pytest.fixture
+def mock_investigador_clients():
+    """Fixture que parchea los clientes en el módulo investigator y devuelve los mocks."""
+    with patch("amauta.agentes.investigador.ClienteCrossref") as mock_cr_class, \
+         patch("amauta.agentes.investigador.ClienteOpenAlex") as mock_oa_class, \
+         patch("amauta.agentes.investigador.ClienteSemanticScholar") as mock_s2_class:
+        
+        mock_cr = mock_cr_class.return_value
+        mock_oa = mock_oa_class.return_value
+        mock_s2 = mock_s2_class.return_value
+        
+        mock_cr.buscar.return_value = []
+        mock_cr.cerrar.return_value = None
+        mock_oa.buscar.return_value = []
+        mock_oa.cerrar.return_value = None
+        mock_s2.buscar.return_value = []
+        mock_s2.cerrar.return_value = None
+        
+        yield mock_cr, mock_oa, mock_s2
+
+
 class TestNivelLectura:
-    def test_nivel_lectura_resumen_o_metadatos(self):
+    @pytest.mark.usefixtures("mock_llm_router")
+    def test_nivel_lectura_resumen_o_metadatos(self, mock_fuentes):
         """nivel_lectura es 'resumen' si hay abstract, 'metadatos' si no."""
         from amauta.agentes.investigador import ejecutar_investigador
         from amauta.state import EstadoMonografia
         import shutil
         from pathlib import Path
+        from unittest.mock import patch
         
         # Test con abstract -> resumen
         proyecto_id_1 = "test-nivel-001"
-        cache_dir_1 = Path(f"proyectos/{proyecto_id_1}/cache")
+        cache_dir_1 = Path(f"proyectos/test-nivel-001/cache")
         if cache_dir_1.exists():
             shutil.rmtree(cache_dir_1)
         
         estado = EstadoMonografia(
-            proyecto_id=proyecto_id_1,
+            proyecto_id="test-nivel-001",
             tema="Test",
             universidad="UNA",
             perfil="una-puno-base",
@@ -437,37 +473,76 @@ class TestNivelLectura:
             perfil_institucional={"min_fuentes": 1},
         )
         
-        with patch("amauta.agentes.investigador.call_llm") as mock_llm:
-            mock_llm.return_value = json.dumps({
-                "consultas": [{"capitulo": "Cap 1", "consulta_es": "test", "consulta_en": "test", "consulta_libre": "test"}]
-            })
-            with patch("amauta.agentes.investigador.ClienteCrossref") as mock_cr, \
-                 patch("amauta.agentes.investigador.ClienteOpenAlex") as mock_oa, \
-                 patch("amauta.agentes.investigador.ClienteSemanticScholar") as mock_s2:
+        # Usamos el mock_fuentes fixture para acceder a las clases mock
+        from amauta.fuentes.crossref import ClienteCrossref as MockCrossref
+        from amauta.fuentes.openalex import ClienteOpenAlex as MockOpenAlex
+        from amauta.fuentes.semantic_scholar import ClienteSemanticScholar as MockSemanticScholar
+        
+        # Parcheamos los métodos de las clases mock directamente
+        with patch.object(MockCrossref, 'buscar', return_value=[{
+            "doi": f"10.1000/test{i}", "titulo": f"Con abstract {i}", "anio": 2020,
+            "autores": [{"family": "Autor", "given": "A"}], "revista": "Rev", "url": f"https://ex.com/{i}", "abstract": f"Hay abstract {i}"
+        } for i in range(1, 5)]) as mock_cr_buscar, \
+             patch.object(MockCrossref, 'cerrar', return_value=None) as mock_cr_cerrar, \
+             patch.object(MockOpenAlex, 'buscar', return_value=[]) as mock_oa_buscar, \
+             patch.object(MockOpenAlex, 'cerrar', return_value=None) as mock_oa_cerrar, \
+             patch.object(MockSemanticScholar, 'buscar', return_value=[]) as mock_s2_buscar, \
+             patch.object(MockSemanticScholar, 'cerrar', return_value=None) as mock_s2_cerrar:
+            
+            from amauta.agentes.investigador import ejecutar_investigador
+            from amauta.state import EstadoMonografia
+            import shutil
+            from pathlib import Path
+            
+            proyecto_id_1 = "test-nivel-001"
+            cache_dir_1 = Path(f"proyectos/test-nivel-001/cache")
+            if cache_dir_1.exists():
+                shutil.rmtree(cache_dir_1)
+            
+            estado = EstadoMonografia(
+                proyecto_id="test-nivel-001",
+                tema="Test",
+                universidad="UNA",
+                perfil="una-puno-base",
+                requisitos="Req",
+                texto_anonimizado="[ANON] Test",
+                esquema_aprobado=True,
+                esquema={"capitulos_desarrollo": [{"titulo": "Cap 1", "subpuntos": [], "pregunta_clave": "P1"}]},
+                perfil_institucional={"min_fuentes": 1},
+            )
+            
+            resultado = ejecutar_investigador(estado)
+            assert len(resultado["fuentes_candidatas"]) > 0
+            fc = resultado["fuentes_candidatas"][0]
+            assert fc["nivel_lectura"] == "resumen"
+            
+            # Test sin abstract -> metadatos (proyecto diferente para evitar caché)
+            proyecto_id_2 = "test-nivel-002"
+            cache_dir_2 = Path(f"proyectos/test-nivel-002/cache")
+            if cache_dir_2.exists():
+                shutil.rmtree(cache_dir_2)
+            
+            estado2 = EstadoMonografia(
+                proyecto_id="test-nivel-002",
+                tema="Test2",
+                universidad="UNA",
+                perfil="una-puno-base",
+                requisitos="Req",
+                texto_anonimizado="[ANON] Test2",
+                esquema_aprobado=True,
+                esquema={"capitulos_desarrollo": [{"titulo": "Cap 1", "subpuntos": [], "pregunta_clave": "P1"}]},
+                perfil_institucional={"min_fuentes": 1},
+            )
+            
+            # Parcheamos los métodos para la segunda parte
+            with patch("amauta.fuentes.crossref.ClienteCrossref.buscar") as mock_cr_buscar2:
+                mock_cr_buscar2.return_value = [{
+                    "doi": f"10.1000/test{i}", "titulo": f"Sin abstract {i}", "anio": 2020,
+                    "autores": [{"family": "Autor", "given": "A"}], "revista": "Rev", "url": f"https://ex.com/{i}"
+                } for i in range(1, 5)]
                 
-                # Fuente con abstract -> nivel_lectura = "resumen"
-                mock_cr.return_value.buscar.return_value = [{
-                    "doi": "10.1000/test", "titulo": "Con abstract", "anio": 2020,
-                    "autores": [], "revista": "Rev", "url": "https://ex.com", "abstract": "Hay abstract"
-                }]
-                mock_cr.return_value.cerrar.return_value = None
-                mock_oa.return_value.buscar.return_value = []
-                mock_oa.return_value.cerrar.return_value = None
-                mock_s2.return_value.buscar.return_value = []
-                mock_s2.return_value.cerrar.return_value = None
-                
-                resultado = ejecutar_investigador(estado)
-                fc = resultado["fuentes_candidatas"][0]
-                assert fc["nivel_lectura"] == "resumen"
-                
-                # Test sin abstract -> metadatos (proyecto diferente para evitar caché)
-                proyecto_id_2 = "test-nivel-002"
-                cache_dir_2 = Path(f"proyectos/{proyecto_id_2}/cache")
-                if cache_dir_2.exists():
-                    shutil.rmtree(cache_dir_2)
-                
-                estado2 = EstadoMonografia(
-                    proyecto_id=proyecto_id_2,
+                resultado = ejecutar_investigador(EstadoMonografia(
+                    proyecto_id="test-nivel-002",
                     tema="Test2",
                     universidad="UNA",
                     perfil="una-puno-base",
@@ -476,13 +551,8 @@ class TestNivelLectura:
                     esquema_aprobado=True,
                     esquema={"capitulos_desarrollo": [{"titulo": "Cap 1", "subpuntos": [], "pregunta_clave": "P1"}]},
                     perfil_institucional={"min_fuentes": 1},
-                )
-                
-                mock_cr.return_value.buscar.return_value = [{
-                    "doi": "10.1000/test2", "titulo": "Sin abstract", "anio": 2020,
-                    "autores": [], "revista": "Rev", "url": "https://ex.com"
-                }]
-                resultado = ejecutar_investigador(estado2)
+                ))
+                assert len(resultado["fuentes_candidatas"]) > 0
                 fc = resultado["fuentes_candidatas"][0]
                 assert fc["nivel_lectura"] == "metadatos"
 
@@ -596,8 +666,14 @@ class TestInvestigadorNoLeeConsignaNiAdjuntos:
         )
         
         with patch("amauta.agentes.investigador.call_llm") as mock_llm:
+            # Nuevo formato: lista de strings
             mock_llm.return_value = json.dumps({
-                "consultas": [{"capitulo": "Cap 1", "consulta_es": "t", "consulta_en": "t", "consulta_libre": "t"}]
+                "consultas": [
+                    "consulta uno",
+                    "query one",
+                    "consulta dos",
+                    "query two"
+                ]
             })
             with patch("amauta.agentes.investigador.ClienteCrossref") as mock_cr, \
                  patch("amauta.agentes.investigador.ClienteOpenAlex") as mock_oa, \

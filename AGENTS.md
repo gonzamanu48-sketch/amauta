@@ -5,7 +5,7 @@ Lee este archivo y `ESTADO.md` al iniciar cada sesión. Al terminar, actualiza `
 
 ## Roles
 - **Claude (chat aparte):** líder. Decide arquitectura y revisa. No escribe código.
-- **OpenCode (tú):** implementas. Si una decisión no está aquí ni en ESTADO.md, **pregunta**; no inventes arquitectura.
+- **OpenCode (tú):** implementas. Si una decisión no está aquí ni en ESTADO.md, **anótala como duda en ESTADO.md y continúa con la opción más simple y reversible**; solo detente si afecta una regla no negociable. No inventes arquitectura.
 
 ## Alcance actual
 Solo **monografía universitaria, APA 7**. Otros tipos de documento: solo cuando ESTADO.md lo diga.
@@ -44,21 +44,31 @@ El bot no redacta "de memoria"; razona con reglas escritas.
 
 ## Flujo (grafo)
 ```
-entrada → anonimizador → normativo → storm_preescritura → investigador
-→ verificador → redactor (por sección) ⇄ critico (máx. 2 vueltas)
+entrada → requisitos ⏸1 → anonimizador → normativo → storm_preescritura ⏸2 → investigador
+→ verificador ⏸3 → redactor (por sección) ⇄ critico (máx. 2 vueltas)
 → desanonimizar → maquetador → entrega (DOCX + PDF + .bib/.ris + informe)
 ```
 
 ## Sub-agentes (`src/amauta/agentes/`, uno por archivo, prompts en `agentes/prompts/*.md`)
 | Agente | Hace | No hace |
 |---|---|---|
+| Requisitos | Entrevista inicial: tema, curso, docente, consigna, extensión, normas; guarda perfil y consigna | No investiga ni redacta |
 | Normativo | Carga fichas APA 7 y perfil institucional; define secciones y extensión | No redacta |
-| Investigador | STORM + GPT Researcher; fuentes con metadatos | No cita sin metadatos reales |
+| Investigador | Esquema STORM propio + búsqueda en Crossref/OpenAlex/S2; el LLM solo crea consultas y puntúa relevancia | No cita sin metadatos reales; no usa GPT Researcher en 4b |
 | Verificador | DOI/URL contra Crossref/OpenAlex/S2; marca NO VERIFICADO | No corrige datos "a ojo" |
 | Redactor | Plan + redacción por sección; citas `[@clave]` | No escribe referencias a mano |
 | Crítico | Evalúa con la ficha + similitud contra fuentes | No reescribe todo |
 | Maquetador | `.qmd` → DOCX con apaquarto + perfil; carátula institucional; índice; PDF | No toca contenido |
 | Anonimizador | Presidio ida y vuelta (spaCy `es_core_news_sm`) | No guarda el mapeo fuera de `proyectos/` |
+
+## Decisiones de producto
+- **3 pausas de aprobación del usuario:** (1) requisitos, (2) esquema, (3) fuentes verificadas. Nada pasa a redacción sin la pausa 3.
+- **Idioma del documento:** español por defecto; consultas de búsqueda en español e inglés.
+- **Fuentes:** solo las verificadas llegan al Redactor. El usuario puede quitar fuentes o agregar otras desde Zotero en la pausa 3.
+- **Investigador (Fase 4b):** el LLM nunca produce datos bibliográficos; todo `FuenteCandidata` nace de una respuesta de API. Sin autor, año o título → se descarta. Parámetros en `config/investigacion.yaml` (min_por_capitulo, max_rondas, resultados_por_consulta).
+- **Perfil UNA Puno y fichas:** provisionales hasta que Manuel entregue consignas, rúbricas y carátula real.
+- **Interfaz:** línea de comandos por ahora; web local es v2.
+- **Fuera de alcance hasta que ESTADO.md lo habilite:** imágenes buscadas/generadas, reimportar Word editado, trabajo de campo, otros tipos de documento.
 
 ## Imágenes
 Solo logos/fotos que da el usuario, en la posición que diga el perfil. Búsqueda o generación de imágenes: **fuera de alcance** hasta que ESTADO.md lo habilite.
