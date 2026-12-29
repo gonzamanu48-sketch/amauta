@@ -1,4 +1,6 @@
+import json
 import logging
+import re
 from pathlib import Path
 from typing import Literal
 from langgraph.graph import StateGraph, END
@@ -265,7 +267,7 @@ def _nodo_critico(estado: EstadoMonografia) -> Command[Literal["redactor", "desa
 
 
 def _nodo_desanonimizar(estado: EstadoMonografia) -> EstadoMonografia:
-    if not estado.secciones and not estado.esquema:
+    if not estado.secciones and not estado.esquema and not estado.orden_secciones:
         return estado
     anonimizador = _abrir_anonimizador(estado)
     if not anonimizador.mapa_path.exists():
@@ -275,6 +277,8 @@ def _nodo_desanonimizar(estado: EstadoMonografia) -> EstadoMonografia:
             seccion.contenido = anonimizador.desanonimizar(seccion.contenido)
     if estado.esquema:
         estado.esquema = _desanonimizar_estructura(estado.esquema, anonimizador)
+    if estado.orden_secciones:
+        estado.orden_secciones = _desanonimizar_estructura(estado.orden_secciones, anonimizador)
     return estado
 
 
@@ -288,12 +292,96 @@ def _desanonimizar_estructura(valor, anonimizador: Anonimizador):
     return valor
 
 
+def _raiz_repo() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
 def _nodo_maquetador(estado: EstadoMonografia) -> EstadoMonografia:
-    estado.docx_path = f"proyectos/{estado.proyecto_id}/monografia.docx"
-    estado.pdf_path = f"proyectos/{estado.proyecto_id}/monografia.pdf"
-    estado.bib_path = f"proyectos/{estado.proyecto_id}/referencias.bib"
-    estado.ris_path = f"proyectos/{estado.proyecto_id}/referencias.ris"
-    estado.informe_path = f"proyectos/{estado.proyecto_id}/informe.md"
+    from .render.qmd import construir_qmd, guardar_qmd
+    from .render.caratula import generar_caratula
+    from .render.maquetar import maquetar_completo
+    from .fuentes.exportar import exportar_referencias
+
+    estado.docx_path = ""
+    estado.pdf_path = ""
+    estado.bib_path = ""
+    estado.ris_path = ""
+    estado.informe_path = ""
+
+    proyecto_dir = Path("proyectos") / estado.proyecto_id
+    entrega_dir = proyecto_dir / "entrega"
+    entrega_dir.mkdir(parents=True, exist_ok=True)
+
+    marcador = re.compile(r"<[A-Z][A-Z0-9_]*_\d+>")
+    for seccion in estado.secciones.values():
+        if marcador.search(getattr(seccion, "contenido", "") or ""):
+            raise RuntimeError(
+                f"La sección {seccion.clave} aún contiene marcadores de anonimización"
+            )
+
+    requisitos_locales = {}
+    requisitos_path = proyecto_dir / "requisitos.json"
+    if requisitos_path.exists():
+        requisitos_locales = json.loads(requisitos_path.read_text(encoding="utf-8"))
+
+    perfil = estado.perfil_institucional or {}
+    perfil_id = estado.perfil or "una-puno-base"
+
+    csl_path, ris_path, bib_path, informe_no_verificadas = exportar_referencias(
+        estado.fuentes, entrega_dir
+    )
+    informe_path = entrega_dir / "informe.md"
+    if informe_no_verificadas.exists() and informe_no_verificadas != informe_path:
+        informe_no_verificadas.replace(informe_path)
+
+    qmd = construir_qmd(
+        estado.model_dump(),
+        perfil_id=perfil_id,
+        recursos_dir=_raiz_repo(),
+        bibliography_path=bib_path,
+    )
+    if marcador.search(qmd):
+        raise RuntimeError("El QMD aún contiene marcadores de anonimización")
+    qmd_path = proyecto_dir / "monografia.qmd"
+    guardar_qmd(qmd, qmd_path)
+
+    caratula_path = proyecto_dir / "caratula.docx"
+    generar_caratula(
+        estado.model_dump(),
+        perfil,
+        requisitos_locales,
+        caratula_path,
+    )
+
+    resultado = maquetar_completo(
+        qmd_path,
+        caratula_path,
+        entrega_dir,
+    )
+
+    if bib_path.exists():
+        estado.bib_path = str(bib_path)
+    if ris_path.exists():
+        estado.ris_path = str(ris_path)
+    if informe_path.exists():
+        estado.informe_path = str(informe_path)
+
+    docx_path = resultado.get("docx")
+    if not docx_path or not Path(docx_path).exists():
+        raise RuntimeError("No se generó el DOCX final")
+    estado.docx_path = str(docx_path)
+
+    pdf_path = resultado.get("pdf")
+    if pdf_path and Path(pdf_path).exists():
+        estado.pdf_path = str(pdf_path)
+
+    logger.info(
+        "Maquetación completada: DOCX=%s PDF=%s BIB=%s INFORME=%s",
+        estado.docx_path,
+        estado.pdf_path or "(no generado)",
+        estado.bib_path or "(no generado)",
+        estado.informe_path or "(no generado)",
+    )
     return estado
 
 

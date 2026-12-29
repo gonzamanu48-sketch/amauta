@@ -301,6 +301,7 @@ def redactar_seccion(
     resumenes_previos: str = "",
     es_al_final: bool = False,
     feedback: Optional[str] = None,
+    clave_capitulo: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Redacta una sección completa: preparar fuentes -> plan -> redactar -> validar.
@@ -311,7 +312,7 @@ def redactar_seccion(
     max_llamadas = config.get("max_llamadas_por_seccion", 9)
     
     # 1. Preparar fuentes
-    fuentes_llm, cobertura_baja = preparar_fuentes(seccion_id, estado)
+    fuentes_llm, cobertura_baja = preparar_fuentes(clave_capitulo or seccion_id, estado)
     claves_validas = {f["clave"] for f in fuentes_llm}
     
     if not fuentes_llm:
@@ -454,6 +455,7 @@ def nodo_redactor(estado: EstadoMonografia) -> Dict[str, Any]:
             resumenes_previos=resumenes_acumulados,
             es_al_final=seccion_id in ("introduccion", "conclusiones"),
             feedback=feedback,
+            clave_capitulo=clave_capitulo,
         )
         llamadas = resultado.get("llamadas_llm", 0)
         if llamadas > max_llamadas:

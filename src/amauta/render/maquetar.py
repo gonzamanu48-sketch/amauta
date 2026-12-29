@@ -18,10 +18,12 @@ def renderizar_cuerpo(qmd_path: Path, salida_dir: Path) -> Path:
     salida_dir.mkdir(parents=True, exist_ok=True)
     
     # Quarto render a DOCX
+    qmd_abs = qmd_path.resolve()
+    salida_abs = salida_dir.resolve()
     cmd = [
-        "quarto", "render", str(qmd_path),
+        "quarto", "render", str(qmd_abs),
         "--to", "docx",
-        "--output-dir", str(salida_dir),
+        "--output-dir", str(salida_abs),
     ]
     
     try:
@@ -30,12 +32,15 @@ def renderizar_cuerpo(qmd_path: Path, salida_dir: Path) -> Path:
             logger.error(f"Quarto render falló: {result.stderr}")
             raise RuntimeError(f"Quarto render falló: {result.stderr}")
         
-        # Buscar el DOCX generado
-        docx_files = list(salida_dir.glob("*.docx"))
+        # Buscar el DOCX generado (preferir el que corresponde al QMD)
+        esperado = salida_abs / f"{qmd_abs.stem}.docx"
+        docx_files = list(salida_abs.glob("*.docx"))
         if not docx_files:
             raise RuntimeError("Quarto no generó archivo DOCX")
-        
-        docx_path = docx_files[0]
+        if esperado.exists():
+            docx_path = esperado
+        else:
+            docx_path = max(docx_files, key=lambda p: p.stat().st_mtime)
         logger.info(f"Cuerpo renderizado a DOCX: {docx_path}")
         return docx_path
         
@@ -53,60 +58,24 @@ def _quitar_portada_apaquarto(docx_path: Path) -> None:
     from docx import Document
     
     doc = Document(str(docx_path))
-    
-    # Quitar la primera página: buscar section break o page break al inicio
-    # La portada de apaquarto suele ser el primer párrafo/section
-    # Estrategia simple: si el documento tiene más de una sección, quitar la primera
-    if len(doc.sections) > 1:
-        # No es trivial quitar una sección en python-docx
-        # Alternativa: recrear el documento sin la primera sección
-        pass
-    
-    # Método alternativo: quitar los primeros párrafos hasta el primer heading real
-    # Esto es más robusto
     paragraphs = list(doc.paragraphs)
-    if len(paragraphs) > 10:  # Umbral heurístico
-        # Buscar el primer heading de nivel 1 o 2 (## o ### en QMD)
-        inicio_contenido = 0
-        for i, p in enumerate(paragraphs):
-            if p.style.name.startswith("Heading"):
-                inicio_contenido = i
-                break
-        
-        if inicio_contenido > 0:
-            # Crear nuevo documento con el contenido a partir del heading
-            from docx import Document as DocxDocument
-            new_doc = DocxDocument()
-            
-            # Copiar estilos
-            for style in doc.styles:
-                if style.name not in new_doc.styles:
-                    try:
-                        new_doc.styles.add_style(style.name, style.type)
-                    except:
-                        pass
-            
-            # Copiar contenido a partir del heading
-            for p in paragraphs[inicio_contenido:]:
-                new_p = new_doc.add_paragraph()
-                new_p.style = p.style
-                for run in p.runs:
-                    new_run = new_p.add_run(run.text)
-                    new_run.bold = run.bold
-                    new_run.italic = run.italic
-                    new_run.font.size = run.font.size
-                    new_run.font.name = run.font.name
-                    new_run.font.color.rgb = run.font.color.rgb
-            
-            # Copiar tablas
-            for table in doc.tables:
-                new_table = new_doc.add_table(rows=len(table.rows), cols=len(table.columns))
-                for i, row in enumerate(table.rows):
-                    for j, cell in enumerate(row.cells):
-                        new_table.cell(i, j).text = cell.text
-            
-            new_doc.save(str(docx_path))
-            logger.info(f"Portada apaquarto removida de {docx_path}")
+    if not paragraphs:
+        return
+
+    inicio_contenido = 0
+    for i, p in enumerate(paragraphs):
+        if p.style.name.startswith("Heading"):
+            inicio_contenido = i
+            break
+
+    if inicio_contenido > 0:
+        for p in paragraphs[:inicio_contenido]:
+            elemento = p._element
+            padre = elemento.getparent()
+            if padre is not None:
+                padre.remove(elemento)
+        doc.save(str(docx_path))
+        logger.info(f"Portada apaquarto removida de {docx_path}")
 
 
 def unir_caratula_cuerpo(caratula_path: Path, cuerpo_path: Path, salida_path: Path) -> Path:
@@ -126,6 +95,8 @@ def unir_caratula_cuerpo(caratula_path: Path, cuerpo_path: Path, salida_path: Pa
     
     # Cargar carátula como documento base
     master = Document(str(caratula_path))
+    if not master.paragraphs or 'w:type="page"' not in master.paragraphs[-1]._p.xml:
+        master.add_page_break()
     composer = Composer(master)
     
     # Añadir cuerpo
@@ -152,11 +123,16 @@ def a_pdf(docx_path: Path, salida_pdf: Path) -> Optional[Path]:
         return None
     
     salida_pdf.parent.mkdir(parents=True, exist_ok=True)
+    docx_abs = Path(docx_path).resolve()
+    pdf_abs = Path(salida_pdf).resolve()
     
     try:
-        convert(str(docx_path), str(salida_pdf))
-        logger.info(f"PDF generado: {salida_pdf}")
-        return salida_pdf
+        convert(str(docx_abs), str(pdf_abs))
+        if not pdf_abs.exists():
+            logger.warning(f"docx2pdf no generó el PDF esperado: {pdf_abs}")
+            return None
+        logger.info(f"PDF generado: {pdf_abs}")
+        return pdf_abs
     except Exception as e:
         logger.warning(f"Fallo al generar PDF con docx2pdf: {e}. Solo se entregará DOCX.")
         return None
@@ -178,8 +154,14 @@ def maquetar_completo(
     Returns:
         Dict con rutas: {"docx": ..., "pdf": ... (o None)}
     """
+    proyecto_dir = Path(proyecto_dir)
+    proyecto_dir.mkdir(parents=True, exist_ok=True)
+    intermedios_dir = proyecto_dir / "_intermedios"
+    if intermedios_dir.exists():
+        shutil.rmtree(intermedios_dir, ignore_errors=True)
+
     # 1. Renderizar cuerpo
-    cuerpo_docx = renderizar_cuerpo(qmd_path, proyecto_dir)
+    cuerpo_docx = renderizar_cuerpo(qmd_path, intermedios_dir)
     
     # 2. Quitar portada apaquarto
     _quitar_portada_apaquarto(cuerpo_docx)
@@ -194,11 +176,13 @@ def maquetar_completo(
     
     # 5. Limpiar intermedios si se pide
     if limpiar_intermedios:
-        for f in [cuerpo_docx, qmd_path.with_suffix(".docx")]:
+        if intermedios_dir.exists():
+            shutil.rmtree(intermedios_dir, ignore_errors=True)
+        for f in [qmd_path.with_suffix(".docx")]:
             if f.exists() and f != final_docx:
                 try:
                     f.unlink()
-                except:
+                except OSError:
                     pass
     
     return {

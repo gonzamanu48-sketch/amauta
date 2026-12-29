@@ -20,7 +20,13 @@ def _obtener_orden_secciones(perfil: Dict[str, Any]) -> List[str]:
     return [sec["nombre"] for sec in perfil.get("secciones", [])]
 
 
-def _construir_yaml_header(tema: str, perfil: Dict[str, Any], estado: Dict[str, Any]) -> Dict[str, Any]:
+def _construir_yaml_header(
+    tema: str,
+    perfil: Dict[str, Any],
+    estado: Dict[str, Any],
+    recursos_dir: Optional[Path] = None,
+    bibliography_path: Optional[Path] = None,
+) -> Dict[str, Any]:
     """Construye el header YAML para el archivo QMD."""
     formato = perfil.get("formato", {})
     fuente = formato.get("fuente", "Times New Roman")
@@ -28,18 +34,24 @@ def _construir_yaml_header(tema: str, perfil: Dict[str, Any], estado: Dict[str, 
     interlineado = formato.get("interlineado", 2.0)
     margenes = formato.get("margenes", {"superior": 2.54, "inferior": 2.54, "izquierdo": 2.54, "derecho": 2.54})
     
-    # Bibliografía: Quarto/apaquarto la genera desde el .bib
-    # CSL: usar el apa.csl local
+    docx = {
+        "reference-doc": "_extensions/wjschne/apaquarto/apaquarto.docx",
+        "csl": "csl/apa.csl",
+        "bibliography": "referencias.bib",
+        "nocite": "@*",
+    }
+    if recursos_dir is not None:
+        base = Path(recursos_dir)
+        docx["reference-doc"] = (base / "_extensions/wjschne/apaquarto/apaquarto.docx").resolve().as_posix()
+        docx["csl"] = (base / "csl/apa.csl").resolve().as_posix()
+    if bibliography_path is not None:
+        docx["bibliography"] = Path(bibliography_path).resolve().as_posix()
     
     return {
         "title": tema,
+        "citeproc": True,
         "format": {
-            "docx": {
-                "reference-doc": "_extensions/wjschne/apaquarto/apaquarto.docx",
-                "csl": "csl/apa.csl",
-                "bibliography": "referencias.bib",
-                "nocite": "@*",
-            }
+            "docx": docx
         },
         "lang": perfil.get("idioma", "es"),
         "fontsize": f"{tamaño}pt",
@@ -76,14 +88,18 @@ def _orden_desde_estado(perfil: Dict[str, Any], estado: Dict[str, Any]) -> List[
 def _construir_cuerpo_qmd(secciones: Dict[str, Any], orden_secciones: List[Dict[str, Any]], estado: Dict[str, Any]) -> str:
     """Construye el cuerpo del QMD con las secciones en orden."""
     lineas = []
+    referencias_agregada = False
     
     for item in orden_secciones:
         spec = item if isinstance(item, dict) else {"seccion_id": item, "nombre": item, "titulo": None}
         sec_id = spec.get("seccion_id") or spec.get("nombre")
-        if not sec_id or sec_id not in secciones:
+        if not sec_id:
             continue
         if sec_id == "referencias":
-            # Las referencias las genera Quarto/apaquarto automáticamente
+            lineas.append(f"## {_titulo_seccion(spec, sec_id)}\n")
+            referencias_agregada = True
+            continue
+        if sec_id not in secciones:
             continue
         
         sec = secciones[sec_id]
@@ -96,16 +112,26 @@ def _construir_cuerpo_qmd(secciones: Dict[str, Any], orden_secciones: List[Dict[
         lineas.append(contenido)
         lineas.append("")  # línea en blanco entre secciones
     
+    if not referencias_agregada:
+        lineas.append("## Referencias\n")
+
     return "\n".join(lineas)
 
 
-def construir_qmd(estado: Dict[str, Any], perfil_id: str = "una-puno-base") -> str:
+def construir_qmd(
+    estado: Dict[str, Any],
+    perfil_id: str = "una-puno-base",
+    recursos_dir: Optional[Path] = None,
+    bibliography_path: Optional[Path] = None,
+) -> str:
     """
     Construye el contenido completo del archivo QMD.
     
     Args:
         estado: Diccionario con el estado de la monografía (secciones, tema, etc.)
         perfil_id: ID del perfil institucional (archivo en normas/perfiles/)
+        recursos_dir: Raíz con csl/ y _extensions/; si se indica, usa rutas absolutas.
+        bibliography_path: Ruta del .bib; si se indica, la usa en el QMD.
     
     Returns:
         Contenido completo del archivo QMD como string.
@@ -116,7 +142,11 @@ def construir_qmd(estado: Dict[str, Any], perfil_id: str = "una-puno-base") -> s
     orden_secciones = _orden_desde_estado(perfil, estado)
     
     # Header YAML
-    yaml_header = _construir_yaml_header(tema, perfil, estado)
+    yaml_header = _construir_yaml_header(
+        tema, perfil, estado,
+        recursos_dir=recursos_dir,
+        bibliography_path=bibliography_path,
+    )
     yaml_str = yaml.dump(yaml_header, allow_unicode=True, sort_keys=False, default_flow_style=False)
     
     # Cuerpo
