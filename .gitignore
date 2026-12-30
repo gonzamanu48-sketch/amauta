@@ -31,3 +31,5 @@ plantillas/
 proyectos/*/mapeo_anonimizado.json
 proyectos/*/cache/
 proyectos/*/entrega/
+
+.env
